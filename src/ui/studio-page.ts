@@ -1,0 +1,896 @@
+import type { BoardSchema } from "../ast/types";
+import { VERIFIED_RECIPE_TEMPLATES } from "../templates/recipes";
+import { CLEARCAST_STYLES, escapeHtml } from "./styles";
+
+export function renderNavHeader(activePath: string): string {
+  const links = [
+    { href: "/", label: "Formula Studio & Dry-Run Playground" },
+    { href: "/board-view", label: "monday.com Embedded Board View" },
+    { href: "/how-to-use", label: "Setup & AST Reference" },
+    { href: "/support", label: "Live Health & Support" },
+    { href: "/privacy", label: "Privacy Policy" },
+    { href: "/terms", label: "Terms of Service" }
+  ];
+
+  const navItems = links
+    .map((l) => {
+      const current = activePath === l.href ? ' aria-current="page"' : "";
+      return `<a href="${escapeHtml(l.href)}"${current}>${escapeHtml(l.label)}</a>`;
+    })
+    .join("");
+
+  return `<header class="site-header">
+  <div class="header-inner">
+    <a class="brand-link" href="/">
+      <span class="brand-mark" aria-hidden="true">CC</span>
+      <span>ClearCast for monday.com</span>
+    </a>
+    <nav class="nav-links" aria-label="ClearCast primary navigation">
+      ${navItems}
+    </nav>
+  </div>
+</header>`;
+}
+
+export function renderFooter(): string {
+  return `<footer class="site-footer">
+  <div class="footer-inner">
+    <div>
+      <strong>ClearCast for monday.com</strong> — Safe Typed JSON AST Formula &amp; Rollup Automation Plumber (Zero <code>eval()</code>, Zero-Token Webhooks).
+    </div>
+    <div>
+      <a href="/monday-app-manifest.json">View monday.com App Manifest JSON</a> ·
+      <a href="/how-to-use">Operator Reference</a> ·
+      <a href="/privacy">Privacy</a> ·
+      <a href="/terms">Terms</a> ·
+      <a href="/support">Support</a>
+    </div>
+  </div>
+</footer>`;
+}
+
+export function renderStudioPage(opts: {
+  mode: "landing" | "board_view";
+  boardId: string;
+  schema: BoardSchema;
+}): string {
+  const isBoardView = opts.mode === "board_view";
+  const pageTitle = isBoardView
+    ? "ClearCast Embedded Board View — AI-Compiled Formula & 10-Item Dry-Run Studio"
+    : "ClearCast for monday.com — AI-Compiled, Dry-Run-Verified Cross-Board Formula & Rollup Plumber";
+
+  const activePath = isBoardView ? "/board-view" : "/";
+  const defaultPrompt = VERIFIED_RECIPE_TEMPLATES[0]!.plainEnglishPrompt;
+
+  const parentChips = opts.schema.columns
+    .map(
+      (c) =>
+        `<span class="schema-chip" title="Column ID: ${escapeHtml(c.id)}">${escapeHtml(c.title)} (<code>${escapeHtml(c.id)}</code> · ${escapeHtml(c.type)})</span>`
+    )
+    .join("");
+
+  const subChips = opts.schema.subitemColumns
+    .map(
+      (c) =>
+        `<span class="schema-chip" title="Subitem Column ID: ${escapeHtml(c.id)}">Subitem: ${escapeHtml(c.title)} (<code>${escapeHtml(c.id)}</code> · ${escapeHtml(c.type)})</span>`
+    )
+    .join("");
+
+  const connChips = opts.schema.connectedBoardColumns
+    .map(
+      (c) =>
+        `<span class="schema-chip" title="Connected Column ID: ${escapeHtml(c.id)}">Connected: ${escapeHtml(c.title)} (<code>${escapeHtml(c.id)}</code> · ${escapeHtml(c.type)})</span>`
+    )
+    .join("");
+
+  const templatesHtml = VERIFIED_RECIPE_TEMPLATES.map(
+    (tpl) => `<article class="template-card">
+      <div>
+        <span class="pill">${escapeHtml(tpl.category)}</span>
+        <h3>${escapeHtml(tpl.title)}</h3>
+        <p class="muted">${escapeHtml(tpl.whyItMatters)}</p>
+        <p><strong>Plain-English Rule:</strong> “${escapeHtml(tpl.plainEnglishPrompt)}”</p>
+        <div class="schema-chips">
+          ${tpl.operatorsShowcased.map((op) => `<span class="schema-chip">${escapeHtml(op)}</span>`).join("")}
+        </div>
+      </div>
+      <button
+        type="button"
+        class="btn btn-secondary js-load-template"
+        data-prompt="${escapeHtml(tpl.plainEnglishPrompt)}"
+      >
+        Load “${escapeHtml(tpl.title)}” &amp; Preview 10-Item Diff (Populates compiler without altering live rows)
+      </button>
+    </article>`
+  ).join("");
+
+  const comparisonSection = isBoardView
+    ? ""
+    : `<section class="card" style="margin-block-end: 1.5rem;" aria-labelledby="why-clearcast-heading">
+      <h2 id="why-clearcast-heading">Why Ops &amp; RevOps Teams Switch from Native Formula Columns and Legacy Casters</h2>
+      <p class="muted">monday.com’s built-in Formula column calculates only inside your browser tab — meaning downstream automations, status triggers, connected-board rollups, and subitem currency filters cannot read its output.</p>
+      <div tabindex="0" role="region" aria-labelledby="comparison-caption" class="table-wrapper" style="--label-2: 'Native Formula Column'; --label-3: 'Legacy General Caster'; --label-4: 'ClearCast 2027 Verified AST'; --label-5: 'Operational Impact';">
+        <table style="--label-2: 'Native Formula Column'; --label-3: 'Legacy General Caster'; --label-4: 'ClearCast 2027 Verified AST';">
+          <caption id="comparison-caption">Architectural capability comparison before you automate real monday.com board columns</caption>
+          <thead>
+            <tr>
+              <th scope="col">Capability</th>
+              <th scope="col">Native monday Formula Column</th>
+              <th scope="col">Legacy General Caster</th>
+              <th scope="col">ClearCast Verified AST Plumber</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Writes real monday columns &amp; triggers status automations</th>
+              <td>No — browser-only display cell</td>
+              <td>Yes — via hand-typed PHP/Excel syntax</td>
+              <td><strong>Yes — writes typed Numbers, Status, Date &amp; Text columns</strong></td>
+            </tr>
+            <tr>
+              <th scope="row">Filtered subitem &amp; connected-board multi-currency rollups</th>
+              <td>No — sums every row blindly</td>
+              <td>Manual multi-step mirror workarounds</td>
+              <td><strong>Native <code>SUM_WHERE</code> / <code>AVG_WHERE</code> / <code>ALL_WHERE</code> + currency rate map</strong></td>
+            </tr>
+            <tr>
+              <th scope="row">10-item Before → After dry-run diff before activation</th>
+              <td>None</td>
+              <td>None — bad syntax overwrites live items</td>
+              <td><strong>Mandatory 10-item deterministic diff + zero-division edge warnings</strong></td>
+            </tr>
+            <tr>
+              <th scope="row">Webhook runtime cost &amp; latency</th>
+              <td>N/A</td>
+              <td>External server round-trip</td>
+              <td><strong>&lt;5ms SQLite Durable Object AST execution · 0 LLM tokens burned</strong></td>
+            </tr>
+            <tr>
+              <th scope="row">Self-healing when a board admin renames or replaces a column</th>
+              <td>Silent #ERROR! in UI</td>
+              <td>Silent broken automation</td>
+              <td><strong>Auto-pauses rule, proposes verified 1-click AST column remap &amp; alerts owner</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(pageTitle)}</title>
+  <meta name="description" content="Compile plain-English monday.com subitem rollups, currency conversions, and business-day SLA formulas into verified, zero-token <5ms deterministic column automations.">
+  <style>${CLEARCAST_STYLES}</style>
+</head>
+<body>
+  ${renderNavHeader(activePath)}
+  <main class="container">
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="badge-row">
+        <span class="pill">${isBoardView ? "Embedded monday.com Board View Context Active" : "ClearCast 2027 Deterministic AST Plumber"}</span>
+        <span class="pill pill-success">Zero eval() / Zero new Function()</span>
+        <span class="pill pill-success">&lt;5ms Webhook Runtime · 0 LLM Tokens</span>
+        <span id="monday-sdk-status" class="pill pill-warn">Sandbox Board Connected (${escapeHtml(opts.boardId)}) — Auto-switches to live monday.com iframe context when embedded</span>
+      </div>
+      <h1 id="hero-heading">${
+        isBoardView
+          ? "Compile, Dry-Run Verify & Activate Real Column Automations for This Board"
+          : "Turn Plain English into Verified Cross-Board Rollups & Real monday.com Column Writes"
+      }</h1>
+      <p>Describe your subitem cost filter, multi-currency rollup, weighted pipeline forecast, or business-day SLA rule in plain English. ClearCast verifies every column ID against your board schema, shows an exact <strong>10-Item Before → After Diff Table</strong> before touching a single row, and executes live monday.com webhooks deterministically in <strong>&lt;5ms with zero LLM tokens</strong>.</p>
+      <div class="kpi-grid" aria-label="Live board runtime telemetry">
+        <div class="kpi-card">
+          <div class="kpi-label">Connected Board Schema</div>
+          <div class="kpi-value" id="kpi-board-name">${escapeHtml(opts.schema.boardName)}</div>
+          <div class="kpi-sub">${opts.schema.columns.length} parent · ${opts.schema.subitemColumns.length} subitem · ${opts.schema.connectedBoardColumns.length} connected columns</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Active Zero-Token Recipes</div>
+          <div class="kpi-value" id="kpi-active-recipes">0 active</div>
+          <div class="kpi-sub">Stored in per-board SQLite Durable Object</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Deterministic Webhook Executions</div>
+          <div class="kpi-value" id="kpi-zero-token-runs">0 runs (0 tokens)</div>
+          <div class="kpi-sub">Every webhook runs pure typed JSON AST</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Monthly AI Compile Quota Remaining</div>
+          <div class="kpi-value" id="kpi-token-quota">250,000 tokens</div>
+          <div class="kpi-sub">Fallback pattern compiler keeps working even at 0 quota</div>
+        </div>
+      </div>
+    </section>
+
+    ${comparisonSection}
+
+    <div id="live-status-region" role="status" aria-live="polite"></div>
+
+    <div class="tabs-shell">
+      <div class="tablist scroller" focusgroup="tablist nomemory" aria-label="ClearCast Formula Studio Workspaces">
+        <button type="button" id="tab-compiler" role="tab" aria-selected="true" focusgroupstart>
+          1. AI Compiler &amp; 10-Item Dry-Run Verifier
+        </button>
+        <button type="button" id="tab-templates" role="tab" aria-selected="false">
+          2. 12 Verified 1-Click Recipes
+        </button>
+        <button type="button" id="tab-runtime" role="tab" aria-selected="false">
+          3. Active Webhooks &amp; Self-Healing Schema Drift
+        </button>
+      </div>
+
+      <div id="panel-compiler" role="tabpanel" aria-labelledby="tab-compiler">
+        <div class="panel-inner">
+          <div class="studio-grid">
+            <div class="card">
+              <h2 id="compile-form-heading">Step 1: Compile &amp; Dry-Run Verify Your Plain-English Formula</h2>
+              <form id="compile-form" method="POST" action="/api/v1/compile" aria-labelledby="compile-form-heading" novalidate>
+                <input type="hidden" id="board-id-input" name="boardId" value="${escapeHtml(opts.boardId)}">
+                <div class="form-group">
+                  <label for="formula-prompt">Plain-English Formula &amp; Rollup Instruction <span aria-hidden="true">*</span></label>
+                  <span id="formula-prompt-hint" class="field-hint">State which subitems, connected rows, or parent columns to calculate and which monday.com target columns to update. Submitting runs static type checking and a safe 10-item preview without modifying live items.</span>
+                  <textarea
+                    id="formula-prompt"
+                    name="prompt"
+                    required
+                    minlength="10"
+                    aria-describedby="formula-prompt-hint formula-prompt-error"
+                  >${escapeHtml(defaultPrompt)}</textarea>
+                  <span id="formula-prompt-error" class="field-error" hidden>Enter at least 10 characters describing which columns to calculate and update so ClearCast can verify types against your board schema.</span>
+                </div>
+                <div class="btn-row">
+                  <button type="submit" id="compile-submit-btn" class="btn btn-primary">
+                    Compile Formula &amp; Run 10-Item Dry-Run Diff (Previews exact cell changes safely)
+                  </button>
+                </div>
+              </form>
+
+              <hr style="border: 0; border-block-start: 1px solid var(--border); margin-block: 1.35rem;">
+
+              <h3 id="steering-form-heading">Interactive Steering Refinement on Current Draft AST</h3>
+              <form id="steering-form" method="POST" action="/api/v1/compile" aria-labelledby="steering-form-heading" novalidate>
+                <div class="form-group">
+                  <label for="steering-prompt">Follow-Up Threshold, Currency, or Label Adjustment</label>
+                  <span id="steering-prompt-hint" class="field-hint">Refine your compiled draft recipe (for example: “Lower the At Risk threshold to 75% and convert EUR at 1.12”) and immediately re-verify the 10-item Before → After table.</span>
+                  <input
+                    type="text"
+                    id="steering-prompt"
+                    name="steeringPrompt"
+                    value="Lower the At Risk threshold to 75% and convert EUR at 1.12"
+                    aria-describedby="steering-prompt-hint"
+                  >
+                </div>
+                <div class="btn-row">
+                  <button type="submit" id="steering-submit-btn" class="btn btn-secondary">
+                    Apply Steering Refinement &amp; Re-Verify 10-Item Diff (Updates current draft AST)
+                  </button>
+                  <button type="button" id="activate-recipe-btn" class="btn btn-success" disabled>
+                    Activate Verified Recipe for Zero-Token Webhooks (Compile &amp; verify a draft first)
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <h2>Live Board Column Schema Inspected by Static Verifier</h2>
+              <p class="muted">Every referenced column ID and status label in a compiled AST is statically checked against these columns before activation is allowed.</p>
+              <div>
+                <strong>Parent Board Columns:</strong>
+                <div class="schema-chips">${parentChips}</div>
+              </div>
+              <div style="margin-block-start: 0.9rem;">
+                <strong>Subitem Columns (<code>source: "subitems"</code>):</strong>
+                <div class="schema-chips">${subChips}</div>
+              </div>
+              <div style="margin-block-start: 0.9rem;">
+                <strong>Connected Board Columns (<code>source: "connected_items"</code>):</strong>
+                <div class="schema-chips">${connChips}</div>
+              </div>
+              <div style="margin-block-start: 1rem;">
+                <strong>Compiled Safe Typed JSON AST &amp; Verifier Trace:</strong>
+                <pre id="ast-json-preview" class="code-block" tabindex="0">Compile a rule or click any of the 12 verified recipes to inspect the zero-eval JSON AST and static verifier trace here.</pre>
+              </div>
+            </div>
+          </div>
+
+          <section class="card" style="margin-block-start: 1.5rem;" aria-labelledby="dryrun-heading">
+            <h2 id="dryrun-heading">Step 2: 10-Item Deterministic Before → After Column Diff &amp; Edge-Case Warnings</h2>
+            <div id="dryrun-warnings"></div>
+            <div id="dryrun-empty" class="banner banner-info">
+              <strong>No Dry-Run Diff Generated Yet:</strong> Click <em>Compile Formula &amp; Run 10-Item Dry-Run Diff</em> above (or choose one of the 12 verified monday.com recipes in Tab 2) to inspect exact Before → After cell values, zero-division guards, and multi-currency conversions across 10 items before activating your rule.
+            </div>
+            <div id="dryrun-table-container" hidden>
+              <div tabindex="0" role="region" aria-labelledby="dryrun-table-caption" class="table-wrapper">
+                <table style="--label-2: 'Target Column'; --label-3: 'Before Value'; --label-4: 'After Dry-Run Value'; --label-5: 'Mutation Status';">
+                  <caption id="dryrun-table-caption">10-Item Deterministic Before → After Column Mutation Preview</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">monday.com Item</th>
+                      <th scope="col">Target Column</th>
+                      <th scope="col">Before Value</th>
+                      <th scope="col">After Dry-Run Value</th>
+                      <th scope="col">Mutation Status &amp; Timing</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dryrun-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div id="panel-templates" role="tabpanel" aria-labelledby="tab-templates" hidden="until-found">
+        <div class="panel-inner">
+          <h2>12 Verified 1-Click monday.com Formula &amp; Rollup Recipes</h2>
+          <p class="muted">Selecting any recipe loads its plain-English specification into the compiler, verifies every column ID against your board schema, and opens the 10-item Before → After diff immediately without writing to live items.</p>
+          <div class="template-grid">
+            ${templatesHtml}
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-runtime" role="tabpanel" aria-labelledby="tab-runtime" hidden="until-found">
+        <div class="panel-inner">
+          <div class="studio-grid">
+            <div class="card">
+              <h2>Active Deterministic Webhook Recipes &amp; Live Simulator</h2>
+              <p class="muted">Once activated, incoming <code>POST /api/webhooks/monday</code> events execute these compiled ASTs in &lt;5ms inside <code>FormulaBoardDO</code> SQLite with <strong>0 LLM tokens burned</strong>.</p>
+              <div class="btn-row" style="margin-block-end: 1rem;">
+                <button type="button" id="simulate-webhook-btn" class="btn btn-primary">
+                  Simulate Incoming monday.com Subitem Webhook (Runs active ASTs in &lt;5ms with 0 tokens)
+                </button>
+                <button type="button" id="simulate-drift-btn" class="btn btn-warn">
+                  Simulate Admin Column Rename (“Total Burn” → “Approved Spend USD”) (Triggers self-healing drift alert)
+                </button>
+              </div>
+              <div id="active-recipes-list">
+                <div class="banner banner-info">
+                  <strong>No Active Webhook Recipes on This Board Yet:</strong> Compile and verify a draft formula in Tab 1 first, then click <em>Activate Verified Recipe for Zero-Token Webhooks</em> so incoming monday.com item and subitem events update real columns automatically.
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2>Self-Healing Schema Drift Alerts</h2>
+              <p class="muted">If a board admin renames or replaces a column used by an active recipe, ClearCast pauses mutations immediately to prevent corrupt writes and proposes a verified 1-click column remap.</p>
+              <div id="drift-alerts-list">
+                <div class="banner banner-success">
+                  <strong>All Active Column Bindings Match Your Board Schema:</strong> No broken column references detected. If a referenced column is renamed or replaced, a 1-click verified AST remap diff will appear here.
+                </div>
+              </div>
+
+              <h3 style="margin-block-start: 1.35rem;">Zero-Token Webhook Execution Ledger</h3>
+              <div id="execution-ledger-list">
+                <div class="banner banner-info">
+                  <strong>No Webhook Runs Recorded Yet:</strong> Activate a verified recipe and trigger a monday.com item/subitem webhook to inspect sub-5ms execution latency, 0-token verification, and generated GraphQL <code>change_multiple_column_values</code> payloads here.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+  ${renderFooter()}
+
+  <script type="module">
+    const boardIdInput = document.getElementById("board-id-input");
+    const statusRegion = document.getElementById("live-status-region");
+    const promptField = document.getElementById("formula-prompt");
+    const promptError = document.getElementById("formula-prompt-error");
+    const compileForm = document.getElementById("compile-form");
+    const compileBtn = document.getElementById("compile-submit-btn");
+    const steeringForm = document.getElementById("steering-form");
+    const steeringField = document.getElementById("steering-prompt");
+    const steeringBtn = document.getElementById("steering-submit-btn");
+    const activateBtn = document.getElementById("activate-recipe-btn");
+    const astPreview = document.getElementById("ast-json-preview");
+    const dryrunEmpty = document.getElementById("dryrun-empty");
+    const dryrunWarnings = document.getElementById("dryrun-warnings");
+    const dryrunTableContainer = document.getElementById("dryrun-table-container");
+    const dryrunTbody = document.getElementById("dryrun-tbody");
+    const simulateWebhookBtn = document.getElementById("simulate-webhook-btn");
+    const simulateDriftBtn = document.getElementById("simulate-drift-btn");
+
+    let currentCompiledAst = null;
+    let currentPromptText = promptField.value;
+    let promptTouched = false;
+
+    function showStatusBanner(kind, title, detail) {
+      statusRegion.replaceChildren();
+      const box = document.createElement("div");
+      box.className = "banner banner-" + kind;
+      const strong = document.createElement("strong");
+      strong.textContent = title + ": ";
+      const span = document.createElement("span");
+      span.textContent = detail;
+      box.append(strong, span);
+      statusRegion.append(box);
+    }
+
+    // Modern Web Guidance: Accessible tab selection + hidden="until-found" beforematch sync
+    const tabs = Array.from(document.querySelectorAll('.tablist [role="tab"]'));
+    const panels = [
+      document.getElementById("panel-compiler"),
+      document.getElementById("panel-templates"),
+      document.getElementById("panel-runtime")
+    ];
+
+    function selectTab(targetTab, moveFocus = false) {
+      tabs.forEach((tab, idx) => {
+        const isSelected = tab === targetTab;
+        tab.setAttribute("aria-selected", isSelected ? "true" : "false");
+        tab.toggleAttribute("focusgroupstart", isSelected);
+        const panel = panels[idx];
+        if (isSelected) {
+          panel.removeAttribute("hidden");
+        } else {
+          panel.setAttribute("hidden", "until-found");
+        }
+      });
+      if (moveFocus) {
+        targetTab.focus();
+      }
+      targetTab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+
+    tabs.forEach((tab, idx) => {
+      tab.addEventListener("click", () => selectTab(tab, false));
+      tab.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          e.preventDefault();
+          const dir = e.key === "ArrowRight" ? 1 : -1;
+          const nextIdx = (idx + dir + tabs.length) % tabs.length;
+          selectTab(tabs[nextIdx], true);
+        }
+      });
+      panels[idx].addEventListener("beforematch", () => selectTab(tab, false));
+    });
+
+    // Modern Web Guidance: Validate on blur, clear errors on input, IME-safe Cmd/Ctrl+Enter
+    function validatePromptField() {
+      const valid = promptField.value.trim().length >= 10;
+      promptField.setAttribute("aria-invalid", valid ? "false" : "true");
+      promptError.hidden = valid;
+      return valid;
+    }
+
+    promptField.addEventListener("blur", () => {
+      promptTouched = true;
+      validatePromptField();
+    });
+
+    promptField.addEventListener("input", () => {
+      if (promptTouched && promptField.value.trim().length >= 10) {
+        promptField.setAttribute("aria-invalid", "false");
+        promptError.hidden = true;
+      }
+    });
+
+    promptField.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        compileForm.requestSubmit();
+      }
+    });
+
+    function formatCellScalar(val) {
+      if (val === null || val === undefined || val === "") return "— (empty)";
+      if (typeof val === "number") return val.toLocaleString("en-US", { maximumFractionDigits: 2 });
+      return String(val);
+    }
+
+    function renderDryRunReport(data) {
+      astPreview.textContent = JSON.stringify(
+        {
+          compilerEngine: data.compilerEngine,
+          verifierTurns: data.verifierTurns,
+          compiledAst: data.compiledAst
+        },
+        null,
+        2
+      );
+
+      dryrunWarnings.replaceChildren();
+      if (Array.isArray(data.dryRun.edgeCaseWarnings) && data.dryRun.edgeCaseWarnings.length > 0) {
+        const warnBox = document.createElement("div");
+        warnBox.className = "banner banner-warn";
+        const heading = document.createElement("strong");
+        heading.textContent =
+          "Deterministic Edge-Case & Currency Guard Warnings (" +
+          data.dryRun.edgeCaseWarnings.length +
+          " caught during 10-item dry run): ";
+        const list = document.createElement("ul");
+        list.style.margin = "0.45rem 0 0";
+        data.dryRun.edgeCaseWarnings.slice(0, 6).forEach((w) => {
+          const li = document.createElement("li");
+          li.textContent = w;
+          list.append(li);
+        });
+        warnBox.append(heading, list);
+        dryrunWarnings.append(warnBox);
+      }
+
+      dryrunTbody.replaceChildren();
+      let renderedRows = 0;
+      for (const row of data.dryRun.rows) {
+        for (const diff of row.diffs) {
+          renderedRows++;
+          const tr = document.createElement("tr");
+          const th = document.createElement("th");
+          th.scope = "row";
+          th.textContent = row.itemName + " (" + row.itemId + ")";
+
+          const tdCol = document.createElement("td");
+          tdCol.textContent = diff.columnTitle + " [" + diff.columnType + "]";
+
+          const tdBefore = document.createElement("td");
+          tdBefore.className = diff.changed ? "diff-before" : "";
+          tdBefore.textContent = formatCellScalar(diff.before);
+
+          const tdAfter = document.createElement("td");
+          tdAfter.className = diff.changed ? "diff-after" : "";
+          tdAfter.textContent = formatCellScalar(diff.after);
+
+          const tdStatus = document.createElement("td");
+          const badge = document.createElement("span");
+          badge.className = diff.changed ? "pill pill-success" : "pill";
+          badge.textContent = diff.changed
+            ? "Will mutate (" + row.executionTimeMs + "ms)"
+            : "Unchanged (" + row.executionTimeMs + "ms)";
+          tdStatus.append(badge);
+
+          tr.append(th, tdCol, tdBefore, tdAfter, tdStatus);
+          dryrunTbody.append(tr);
+        }
+      }
+
+      dryrunEmpty.hidden = renderedRows > 0;
+      dryrunTableContainer.hidden = renderedRows === 0;
+    }
+
+    async function runCompile(promptText, previousAst) {
+      compileBtn.disabled = true;
+      steeringBtn.disabled = true;
+      try {
+        const res = await fetch("/api/v1/compile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            boardId: boardIdInput.value,
+            prompt: promptText,
+            previousAst: previousAst || undefined
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showStatusBanner(
+            "danger",
+            "Formula Compilation Blocked Before Board Write",
+            (data && data.error) || "Static schema verification rejected the draft rule; your live monday.com columns remain untouched."
+          );
+          return;
+        }
+        currentCompiledAst = data.compiledAst;
+        currentPromptText = promptText;
+        renderDryRunReport(data);
+        activateBtn.disabled = false;
+        activateBtn.textContent =
+          'Activate "' +
+          data.compiledAst.name +
+          '" for Zero-Token Webhooks (Writes verified AST to Durable Object SQLite)';
+        if (data.quota) {
+          document.getElementById("kpi-token-quota").textContent =
+            data.quota.remainingTokens.toLocaleString("en-US") + " tokens";
+        }
+        showStatusBanner(
+          "success",
+          "Verified AST & 10-Item Dry-Run Ready",
+          'Evaluated ' +
+            data.dryRun.itemsEvaluated +
+            " items in " +
+            data.dryRun.totalExecutionTimeMs +
+            "ms (" +
+            data.dryRun.totalCellMutations +
+            " cell updates previewed). Review the Before → After diff below, then activate when ready."
+        );
+      } catch (err) {
+        showStatusBanner(
+          "danger",
+          "Network Error During Dry-Run Verification",
+          "Could not reach the ClearCast compiler endpoint; no monday.com columns were changed. Retry compilation in a moment."
+        );
+      } finally {
+        compileBtn.disabled = false;
+        steeringBtn.disabled = false;
+      }
+    }
+
+    compileForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      promptTouched = true;
+      if (!validatePromptField()) {
+        promptField.focus();
+        return;
+      }
+      await runCompile(promptField.value.trim(), null);
+    });
+
+    steeringForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const steerText = steeringField.value.trim();
+      if (!steerText) {
+        steeringField.focus();
+        return;
+      }
+      await runCompile(steerText, currentCompiledAst);
+    });
+
+    document.querySelectorAll(".js-load-template").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const tplPrompt = btn.getAttribute("data-prompt") || "";
+        promptField.value = tplPrompt;
+        selectTab(document.getElementById("tab-compiler"), false);
+        await runCompile(tplPrompt, null);
+      });
+    });
+
+    async function refreshBoardRuntime() {
+      try {
+        const res = await fetch("/api/v1/boards/" + encodeURIComponent(boardIdInput.value));
+        if (!res.ok) return;
+        const snap = await res.json();
+
+        document.getElementById("kpi-board-name").textContent = snap.schema.boardName;
+        const activeCount = snap.recipes.filter((r) => r.status === "active").length;
+        document.getElementById("kpi-active-recipes").textContent =
+          activeCount + " active / " + snap.recipes.length + " total";
+        document.getElementById("kpi-zero-token-runs").textContent =
+          snap.quota.webhookExecutionsZeroToken + " runs (0 tokens)";
+        document.getElementById("kpi-token-quota").textContent =
+          snap.quota.remainingTokens.toLocaleString("en-US") + " tokens";
+
+        // Active recipes list
+        const recipesEl = document.getElementById("active-recipes-list");
+        if (snap.recipes.length > 0) {
+          recipesEl.replaceChildren();
+          snap.recipes.forEach((rcp) => {
+            const box = document.createElement("div");
+            box.className =
+              "banner " + (rcp.status === "active" ? "banner-success" : "banner-warn");
+            const title = document.createElement("strong");
+            title.textContent =
+              rcp.name +
+              " [v" +
+              rcp.version +
+              " · " +
+              (rcp.status === "active"
+                ? "ACTIVE ZERO-TOKEN WEBHOOK"
+                : "PAUSED BY SCHEMA DRIFT GUARD") +
+              "] — ";
+            const desc = document.createElement("span");
+            desc.textContent = rcp.ast.description;
+            box.append(title, desc);
+            recipesEl.append(box);
+          });
+        }
+
+        // Drift alerts list
+        const driftEl = document.getElementById("drift-alerts-list");
+        const openAlerts = snap.driftAlerts.filter((a) => a.status === "open");
+        if (openAlerts.length > 0) {
+          driftEl.replaceChildren();
+          openAlerts.forEach((al) => {
+            const box = document.createElement("div");
+            box.className = "banner banner-danger";
+            const p = document.createElement("p");
+            p.style.margin = "0 0 0.65rem";
+            p.textContent = al.alertMessage;
+            const healBtn = document.createElement("button");
+            healBtn.type = "button";
+            healBtn.className = "btn btn-success";
+            healBtn.textContent =
+              "Accept Verified Column Remap & Resume Webhook Automation (" +
+              al.remapDiff
+                .map((d) => d.brokenColumnId + " → " + d.proposedColumnId)
+                .join(", ") +
+              ")";
+            healBtn.addEventListener("click", async () => {
+              healBtn.disabled = true;
+              const applyRes = await fetch(
+                "/api/v1/boards/" +
+                  encodeURIComponent(boardIdInput.value) +
+                  "/drift-alerts/" +
+                  encodeURIComponent(al.id) +
+                  "/apply",
+                { method: "POST" }
+              );
+              if (applyRes.ok) {
+                showStatusBanner(
+                  "success",
+                  "Self-Healed AST Remap Applied",
+                  'Updated recipe "' +
+                    al.recipeName +
+                    '" to the new board column IDs and resumed zero-token webhook execution.'
+                );
+                await refreshBoardRuntime();
+              }
+            });
+            box.append(p, healBtn);
+            driftEl.append(box);
+          });
+        } else {
+          driftEl.replaceChildren();
+          const okBox = document.createElement("div");
+          okBox.className = "banner banner-success";
+          const strong = document.createElement("strong");
+          strong.textContent = "All Active Column Bindings Match Your Board Schema: ";
+          const span = document.createElement("span");
+          span.textContent =
+            "If a board admin renames or deletes a referenced column, ClearCast pauses writes here and proposes a 1-click verified remap.";
+          okBox.append(strong, span);
+          driftEl.append(okBox);
+        }
+
+        // Execution ledger
+        const ledgerEl = document.getElementById("execution-ledger-list");
+        if (snap.ledger.length > 0) {
+          ledgerEl.replaceChildren();
+          snap.ledger.slice(0, 6).forEach((entry) => {
+            const box = document.createElement("div");
+            box.className = "banner banner-info";
+            const strong = document.createElement("strong");
+            strong.textContent =
+              entry.itemName +
+              " · " +
+              entry.durationMs +
+              "ms · " +
+              entry.llmTokensUsed +
+              " LLM tokens — ";
+            const span = document.createElement("span");
+            span.textContent =
+              entry.status === "executed"
+                ? "Wrote " +
+                  entry.changedColumnsCount +
+                  " monday.com column(s): " +
+                  JSON.stringify(entry.mutationsPayload)
+                : entry.status === "drift_detected"
+                  ? "Paused safely on schema drift before mutating board"
+                  : "Evaluated deterministically; values already up to date";
+            box.append(strong, span);
+            ledgerEl.append(box);
+          });
+        }
+      } catch {
+        // Ignore background refresh error
+      }
+    }
+
+    activateBtn.addEventListener("click", async () => {
+      if (!currentCompiledAst) return;
+      activateBtn.disabled = true;
+      try {
+        const res = await fetch("/api/v1/recipes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            boardId: boardIdInput.value,
+            name: currentCompiledAst.name,
+            prompt: currentPromptText,
+            ast: currentCompiledAst
+          })
+        });
+        if (res.ok) {
+          showStatusBanner(
+            "success",
+            "Recipe Activated in Durable Object SQLite",
+            'Incoming monday.com item and subitem webhooks will now execute "' +
+              currentCompiledAst.name +
+              '" deterministically in <5ms with 0 LLM tokens.'
+          );
+          await refreshBoardRuntime();
+          selectTab(document.getElementById("tab-runtime"), false);
+        }
+      } finally {
+        activateBtn.disabled = false;
+      }
+    });
+
+    simulateWebhookBtn.addEventListener("click", async () => {
+      simulateWebhookBtn.disabled = true;
+      try {
+        const res = await fetch("/api/webhooks/monday", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            event: {
+              type: "update_subitem",
+              boardId: boardIdInput.value,
+              pulseId: "item-101",
+              pulseName: "Atlas Core SSO Migration",
+              subitemValues: {
+                subitemId: "sub-101-live",
+                subitemName: "Emergency Security Audit",
+                values: {
+                  sub_cost: 9500,
+                  sub_currency: "EUR",
+                  sub_status: "Approved"
+                }
+              }
+            }
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          showStatusBanner(
+            "success",
+            "Deterministic Webhook Executed in " + data.runtime.totalRuntimeMs + "ms (0 LLM Tokens)",
+            "Evaluated " +
+              data.runtime.evaluatedRecipes +
+              " active recipe(s) and generated " +
+              data.runtime.executedMutations.length +
+              " monday.com GraphQL column mutation payload(s)."
+          );
+          await refreshBoardRuntime();
+        }
+      } finally {
+        simulateWebhookBtn.disabled = false;
+      }
+    });
+
+    simulateDriftBtn.addEventListener("click", async () => {
+      simulateDriftBtn.disabled = true;
+      try {
+        const res = await fetch(
+          "/api/v1/boards/" + encodeURIComponent(boardIdInput.value) + "/schema-drift",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              renameColumnId: "total_burn",
+              newColumnId: "approved_spend_usd",
+              newColumnTitle: "Approved Spend USD"
+            })
+          }
+        );
+        const data = await res.json();
+        if (res.ok) {
+          showStatusBanner(
+            "warn",
+            "Schema Drift Caught & Self-Healing Remap Proposed",
+            data.driftAlertsTriggered.length > 0
+              ? data.driftAlertsTriggered[0].alertMessage
+              : "Column renamed in board schema. Activate a recipe referencing Total Burn to see drift pausing and 1-click healing."
+          );
+          await refreshBoardRuntime();
+        }
+      } finally {
+        simulateDriftBtn.disabled = false;
+      }
+    });
+
+    // monday.com Embedded Iframe Context Listener (postMessage handshake)
+    if (window.parent && window.parent !== window) {
+      window.addEventListener("message", (evt) => {
+        if (evt.data && evt.data.method === "events" && evt.data.data && evt.data.data.boardId) {
+          const liveBoardId = String(evt.data.data.boardId);
+          boardIdInput.value = liveBoardId;
+          const badge = document.getElementById("monday-sdk-status");
+          badge.className = "pill pill-success";
+          badge.textContent = "Live monday.com Iframe Context Connected (Board " + liveBoardId + ")";
+          refreshBoardRuntime();
+        }
+      });
+      window.parent.postMessage({ method: "listen", type: "context" }, "*");
+    }
+
+    refreshBoardRuntime();
+  </script>
+</body>
+</html>`;
+}

@@ -1,0 +1,56 @@
+{
+  "manifest_version": "1.0.0",
+  "app": {
+    "name": "ClearCast — AI-Verified Cross-Board Formula & Rollup Automations",
+    "slug": "clearcast-monday",
+    "tagline": "Compile plain-English subitem rollups, multi-currency math & SLA formulas into zero-token <5ms deterministic column mutations.",
+    "version": "1.0.0",
+    "category": ["Automations", "Formulas & Reporting", "Project Management", "CRM & RevOps"],
+    "developer": {
+      "name": "ClearCast Systems",
+      "website": "https://clearcast-monday.nitin-sngwn.workers.dev",
+      "support_url": "https://clearcast-monday.nitin-sngwn.workers.dev/support",
+      "privacy_policy_url": "https://clearcast-monday.nitin-sngwn.workers.dev/privacy",
+      "terms_of_service_url": "https://clearcast-monday.nitin-sngwn.workers.dev/terms",
+      "documentation_url": "https://clearcast-monday.nitin-sngwn.workers.dev/how-to-use"
+    }
+  },
+  "oauth": {
+    "scopes": [
+      "boards:read",
+      "boards:write",
+      "webhooks:write",
+      "notifications:write",
+      "me:read"
+    ]
+  },
+  "features": [
+    {
+      "type": "board_view",
+      "name": "ClearCast Formula Compiler & 10-Item Dry-Run Studio",
+      "slug": "clearcast-board-view",
+      "url": "https://clearcast-monday.nitin-sngwn.workers.dev/board-view",
+      "Description": "Compile plain-English subitem rollups, currency conversions, and business-day SLA rules, verify a 10-item Before -> After diff, and activate <5ms deterministic webhooks."
+    },
+    {
+      "type": "integration",
+      "name": "ClearCast Deterministic AST Webhook Plumber",
+      "slug": "clearcast-webhook-plumber",
+      "webhook_url": "https://clearcast-monday.nitin-sngwn.workers.dev/api/webhooks/monday",
+      "recipes": [
+        {
+          "name": "When any column or subitem changes, execute verified ClearCast AST recipes and write real monday.com columns",
+          "trigger": "any_column_or_subitem_change",
+          "action": "execute_verified_clearcast_ast"
+        }
+      ]
+    }
+  ],
+  "security": {
+    "eval_free_ast_engine": true,
+    "webhook_challenge_handshake": true,
+    "jwt_signature_verification": "HS256",
+    "zero_llm_tokens_at_webhook_runtime": true,
+    "self_healing_schema_drift_protection": true
+  }
+}

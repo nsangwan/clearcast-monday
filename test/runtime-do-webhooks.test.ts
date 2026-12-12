@@ -1,0 +1,308 @@
+import { env, exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import {
+  createMondayWebhookJwt,
+  verifyMondayWebhookAuth
+} from "../src/runtime/monday-auth";
+import { VERIFIED_RECIPE_TEMPLATES } from "../src/templates/recipes";
+
+describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & HTTP Endpoints", () => {
+  it("completes the monday.com webhook challenge handshake immediately with HTTP 200", async () => {
+    const challengeToken = "monday_challenge_handshake_token_2027_xyz";
+    const res = await exports.default.fetch("https://clearcast-monday.example.com/api/webhooks/monday", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ challenge: challengeToken })
+    });
+
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { challenge: string };
+    expect(json).toEqual({ challenge: challengeToken });
+  });
+
+  it("verifies HS256 Monday webhook Authorization JWTs and rejects tampered or expired tokens", async () => {
+    const secret = "test_monday_signing_secret_32_bytes_minimum!";
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const validJwt = await createMondayWebhookJwt(
+      { accountId: 42, userId: 99, exp: nowSec + 300 },
+      secret
+    );
+    const okRes = await verifyMondayWebhookAuth(`Bearer ${validJwt}`, secret);
+    expect(okRes.authenticated).toBe(true);
+    expect(okRes.mode).toBe("verified_jwt");
+
+    const tamperedRes = await verifyMondayWebhookAuth(`Bearer ${validJwt}tamper`, secret);
+    expect(tamperedRes.authenticated).toBe(false);
+    expect(tamperedRes.mode).toBe("rejected");
+
+    const expiredJwt = await createMondayWebhookJwt(
+      { accountId: 42, exp: nowSec - 60 },
+      secret
+    );
+    const expiredRes = await verifyMondayWebhookAuth(expiredJwt, secret);
+    expect(expiredRes.authenticated).toBe(false);
+    expect(expiredRes.reason).toContain("expired");
+
+    const missingRes = await verifyMondayWebhookAuth(null, secret);
+    expect(missingRes.authenticated).toBe(false);
+  });
+
+  it("executes activated AST recipes on Monday subitem webhooks with ZERO LLM tokens and emits GraphQL column mutations", async () => {
+    const boardId = "test-board-webhook-zero-token";
+    const recipeTpl = VERIFIED_RECIPE_TEMPLATES[0]!; // Subitem Filtered Budget Burn & Health Status
+
+    const activateRes = await exports.default.fetch("https://clearcast-monday.example.com/api/v1/recipes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        boardId,
+        name: recipeTpl.title,
+        prompt: recipeTpl.plainEnglishPrompt,
+        ast: recipeTpl.ast
+      })
+    });
+    expect(activateRes.status).toBe(201);
+
+    // Fire Monday subitem webhook on item-101 (Budget = 50,000; initial Approved = 22,000 USD + 21,000 EUR*1.08 = 44,680)
+    const webhookRes = await exports.default.fetch("https://clearcast-monday.example.com/api/webhooks/monday", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        event: {
+          type: "update_subitem",
+          boardId,
+          pulseId: "item-101",
+          pulseName: "Atlas Core SSO Migration",
+          subitemValues: {
+            subitemId: "sub-101-extra",
+            subitemName: "SOC2 Penetration Retest",
+            values: {
+              sub_cost: 1000,
+              sub_currency: "USD",
+              sub_status: "Approved"
+            }
+          }
+        }
+      })
+    });
+
+    expect(webhookRes.status).toBe(200);
+    const body = (await webhookRes.json()) as {
+      ok: boolean;
+      runtime: {
+        evaluatedRecipes: number;
+        totalWebhookLlmTokensUsed: number;
+        skippedNoChangeCount: number;
+        executedMutations: Array<{
+          llmTokensUsed: number;
+          changedColumns: Record<string, unknown>;
+          mondayGraphqlMutation: { query: string; variables: { columnValues: string } };
+        }>;
+      };
+    };
+
+    expect(body.ok).toBe(true);
+    expect(body.runtime.evaluatedRecipes).toBe(1);
+    expect(body.runtime.totalWebhookLlmTokensUsed).toBe(0);
+    expect(body.runtime.executedMutations.length).toBe(1);
+
+    const mutation = body.runtime.executedMutations[0]!;
+    expect(mutation.llmTokensUsed).toBe(0);
+    // 44,680 + 1,000 = 45,680 (> 85% of 50,000 -> At Risk, Utilization 91.4%)
+    expect(mutation.changedColumns).toEqual({
+      total_burn: "45680",
+      utilization_pct: "91.4",
+      budget_health: { label: "At Risk" }
+    });
+    expect(mutation.mondayGraphqlMutation.query).toContain("change_multiple_column_values");
+
+    // Firing the exact same webhook with no value changes skips redundant mutations (loop prevention!)
+    const repeatRes = await exports.default.fetch("https://clearcast-monday.example.com/api/webhooks/monday", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        event: {
+          type: "update_column_value",
+          boardId,
+          pulseId: "item-101"
+        }
+      })
+    });
+    const repeatBody = (await repeatRes.json()) as typeof body;
+    expect(repeatBody.runtime.executedMutations.length).toBe(0);
+    expect(repeatBody.runtime.skippedNoChangeCount).toBe(1);
+  });
+
+  it("detects column rename schema drift, pauses broken recipe safely, proposes verified AST remap, and heals on 1-click apply", async () => {
+    const boardId = "test-board-self-healing-drift";
+    const stub = env.FORMULA_BOARD_DO.getByName(boardId);
+    const tpl = VERIFIED_RECIPE_TEMPLATES[0]!;
+
+    const activated = await stub.activateRecipe({
+      boardId,
+      name: tpl.title,
+      prompt: tpl.plainEnglishPrompt,
+      ast: tpl.ast
+    });
+    expect(activated.status).toBe("active");
+
+    // Simulate board admin renaming column 'total_burn' -> 'approved_spend_usd' ("Approved Spend USD")
+    const driftRes = await exports.default.fetch(
+      `https://clearcast-monday.example.com/api/v1/boards/${boardId}/schema-drift`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          renameColumnId: "total_burn",
+          newColumnId: "approved_spend_usd",
+          newColumnTitle: "Approved Spend USD"
+        })
+      }
+    );
+    expect(driftRes.status).toBe(200);
+    const driftData = (await driftRes.json()) as {
+      ok: boolean;
+      driftAlertsTriggered: Array<{
+        id: string;
+        healedReady: boolean;
+        brokenColumns: string[];
+        remapDiff: Array<{ brokenColumnId: string; proposedColumnId: string }>;
+      }>;
+    };
+
+    expect(driftData.ok).toBe(true);
+    expect(driftData.driftAlertsTriggered.length).toBe(1);
+    const alert = driftData.driftAlertsTriggered[0]!;
+    expect(alert.healedReady).toBe(true);
+    expect(alert.brokenColumns).toContain("total_burn");
+    expect(alert.remapDiff[0]!.proposedColumnId).toBe("approved_spend_usd");
+
+    // Verify recipe was immediately paused so partial/corrupt writes cannot execute
+    const snapPaused = await stub.getBoardSnapshot(boardId);
+    expect(snapPaused.recipes[0]!.status).toBe("drift_paused");
+
+    // Apply 1-click verified self-healed AST remap
+    const applyRes = await exports.default.fetch(
+      `https://clearcast-monday.example.com/api/v1/boards/${boardId}/drift-alerts/${alert.id}/apply`,
+      { method: "POST" }
+    );
+    expect(applyRes.status).toBe(200);
+
+    const snapHealed = await stub.getBoardSnapshot(boardId);
+    expect(snapHealed.recipes[0]!.status).toBe("active");
+    expect(snapHealed.recipes[0]!.version).toBe(2);
+
+    // Execute webhook after healing and verify it writes to the newly renamed 'approved_spend_usd' column!
+    const postHealWebhook = await stub.executeWebhookEvent({
+      boardId,
+      itemId: "item-101"
+    });
+    expect(postHealWebhook.executedMutations.length).toBe(1);
+    expect(postHealWebhook.executedMutations[0]!.changedColumns.approved_spend_usd).toBe("44680");
+    expect(postHealWebhook.totalWebhookLlmTokensUsed).toBe(0);
+  });
+
+  it("enforces per-board monthly AI token quota ledger while preserving deterministic compile & zero-token webhooks", async () => {
+    const boardId = "test-board-quota-ledger";
+    const stub = env.FORMULA_BOARD_DO.getByName(boardId);
+
+    // Exhaust AI token quota (limit 500, used 500)
+    const quotaBefore = await stub.configureTokenLimit(500, 500);
+    expect(quotaBefore.quotaExhausted).toBe(true);
+    expect(quotaBefore.remainingTokens).toBe(0);
+
+    // Compiling still succeeds cleanly via deterministic pattern compiler with 0 extra LLM tokens!
+    const compiled = await stub.compilePromptOnBoard({
+      boardId,
+      prompt: "Multiply Deal Value by Win Probability into Weighted Forecast"
+    });
+    expect(compiled.verification.valid).toBe(true);
+    expect(compiled.totalTokensUsed).toBe(0);
+    expect(compiled.quota.compileCalls).toBe(1);
+
+    // Activating and executing webhooks still burns 0 tokens
+    await stub.activateRecipe({
+      boardId,
+      name: compiled.compiledAst.name,
+      prompt: "Weighted Forecast",
+      ast: compiled.compiledAst
+    });
+    const wh = await stub.executeWebhookEvent({
+      boardId,
+      itemId: "item-101"
+    });
+    expect(wh.executedMutations.length).toBe(1);
+    expect(wh.totalWebhookLlmTokensUsed).toBe(0);
+
+    const quotaAfter = await stub.getQuotaSummary();
+    expect(quotaAfter.webhookExecutionsZeroToken).toBe(1);
+  });
+
+  it("isolates storage strictly across distinct FormulaBoardDO board instances", async () => {
+    const stubA = env.FORMULA_BOARD_DO.getByName("isolated-board-alpha");
+    const stubB = env.FORMULA_BOARD_DO.getByName("isolated-board-beta");
+
+    await stubA.activateRecipe({
+      boardId: "isolated-board-alpha",
+      name: "Alpha Rule",
+      prompt: "Weighted Forecast",
+      ast: VERIFIED_RECIPE_TEMPLATES[1]!.ast
+    });
+
+    const snapA = await stubA.getBoardSnapshot("isolated-board-alpha");
+    const snapB = await stubB.getBoardSnapshot("isolated-board-beta");
+
+    expect(snapA.recipes.length).toBe(1);
+    expect(snapB.recipes.length).toBe(0);
+  });
+
+  it("serves /, /board-view, /how-to-use, /privacy, /terms, /support, /monday-app-manifest.json, and /api/v1/compile", async () => {
+    const routes = [
+      { path: "/", expectText: "Turn Plain English into Verified Cross-Board Rollups" },
+      { path: "/board-view", expectText: "Embedded monday.com Board View Context Active" },
+      { path: "/how-to-use", expectText: "How to Use ClearCast for monday.com" },
+      { path: "/privacy", expectText: "Privacy Policy — ClearCast for monday.com" },
+      { path: "/terms", expectText: "Terms of Service — ClearCast for monday.com" },
+      { path: "/support", expectText: "Support &amp; Troubleshooting — ClearCast for monday.com" }
+    ];
+
+    for (const r of routes) {
+      const res = await exports.default.fetch(`https://clearcast-monday.example.com${r.path}`);
+      expect(res.status, `Route ${r.path} failed`).toBe(200);
+      const html = await res.text();
+      expect(html).toContain(r.expectText);
+      if (r.path === "/board-view") {
+        expect(res.headers.get("Content-Security-Policy")).toContain("https://*.monday.com");
+      }
+    }
+
+    const manifestRes = await exports.default.fetch(
+      "https://clearcast-monday.example.com/monday-app-manifest.json"
+    );
+    expect(manifestRes.status).toBe(200);
+    const manifestJson = (await manifestRes.json()) as { app: { slug: string } };
+    expect(manifestJson.app.slug).toBe("clearcast-monday");
+
+    const compileApiRes = await exports.default.fetch(
+      "https://clearcast-monday.example.com/api/v1/compile",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          boardId: "api-compile-test",
+          prompt:
+            "Sum Subitem Cost where Status is Approved, convert EUR rows at 1.08, write to parent Total Burn, and flip Budget Health to At Risk when Total Burn exceeds 85% of Budget."
+        })
+      }
+    );
+    expect(compileApiRes.status).toBe(200);
+    const compileJson = (await compileApiRes.json()) as {
+      ok: boolean;
+      dryRun: { itemsEvaluated: number; totalCellMutations: number };
+    };
+    expect(compileJson.ok).toBe(true);
+    expect(compileJson.dryRun.itemsEvaluated).toBe(10);
+    expect(compileJson.dryRun.totalCellMutations).toBeGreaterThan(0);
+  });
+});
