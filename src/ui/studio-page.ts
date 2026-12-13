@@ -6,6 +6,8 @@ export function renderNavHeader(activePath: string): string {
   const links = [
     { href: "/", label: "Formula Studio & Dry-Run Playground" },
     { href: "/board-view", label: "monday.com Embedded Board View" },
+    { href: "/pricing", label: "monday Pricing" },
+    { href: "/demo-video", label: "3-Step Demo Walkthrough" },
     { href: "/how-to-use", label: "Setup & AST Reference" },
     { href: "/support", label: "Live Health & Support" },
     { href: "/privacy", label: "Privacy Policy" },
@@ -39,11 +41,14 @@ export function renderFooter(): string {
       <strong>ClearCast for monday.com</strong> — Safe Typed JSON AST Formula &amp; Rollup Automation Plumber (Zero <code>eval()</code>, Zero-Token Webhooks).
     </div>
     <div>
+      <a href="/pricing">Native monday Pricing</a> ·
+      <a href="/demo-video">3-Step Demo Video</a> ·
       <a href="/monday-app-manifest.json">View monday.com App Manifest JSON</a> ·
       <a href="/how-to-use">Operator Reference</a> ·
       <a href="/privacy">Privacy</a> ·
       <a href="/terms">Terms</a> ·
-      <a href="/support">Support</a>
+      <a href="/support">Support</a> ·
+      <a href="mailto:hello@preps.in">hello@preps.in</a>
     </div>
   </div>
 </footer>`;

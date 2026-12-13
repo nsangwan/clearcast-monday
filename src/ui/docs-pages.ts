@@ -1,3 +1,4 @@
+import { renderDemoVideoBodyHtml, renderPricingBodyHtml, SUPPORT_EMAIL } from "./marketplace";
 import { CLEARCAST_STYLES, escapeHtml } from "./styles";
 import { renderFooter, renderNavHeader } from "./studio-page";
 
@@ -66,6 +67,13 @@ export function renderHowToUsePage(): string {
 
       <h2>4. Zero-Token &lt;5ms Webhook Runtime &amp; Self-Healing Schema Drift</h2>
       <p>Once activated, your compiled JSON AST lives in an isolated per-board SQLite Durable Object (<code>FormulaBoardDO</code>). Incoming webhooks execute pure deterministic TypeScript in under 5 milliseconds with <strong>zero LLM tokens burned</strong>. If a board admin later renames or replaces a referenced column, ClearCast immediately pauses writes to protect your data, proposes a verified 1-click AST column remap, and alerts the board owner.</p>
+
+      <h2>5. Reviewer Verification Checklist &amp; Support Contact</h2>
+      <ul>
+        <li><strong>What Each Feature Is, What Happens on Use &amp; Why It Matters:</strong> The <em>Plain-English Compiler</em> drafts a zero-<code>eval()</code> typed AST using included Cloudflare Workers AI (0 monday AI credits); the <em>Static Verifier &amp; 10-Item Dry-Run Diff</em> verifies column IDs, status labels, and mandatory <code>onDivideByZero</code> guards across 10 rows so broken formulas can never corrupt live boards; the <em>Zero-Token Webhook Engine</em> writes real monday.com columns in &lt;5ms so downstream native automations fire reliably.</li>
+        <li><strong>Zero-Login Animated Walkthrough:</strong> Open <a href="/demo-video"><code>/demo-video</code></a> for an instant self-playing 3-step visual demo.</li>
+        <li><strong>Reviewer &amp; Customer Support Email:</strong> <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> (PiStack Engineering).</li>
+      </ul>
     `
   });
 }
@@ -95,7 +103,7 @@ export function renderPrivacyPage(): string {
       <p>Compiled recipe ASTs, recent execution ledger metrics, and schema drift alerts are isolated per monday.com board inside dedicated Cloudflare SQLite Durable Objects encrypted at rest and in transit (TLS 1.3). Uninstalling ClearCast or deleting recipes permanently purges the associated board recipes and execution ledger within 24 hours.</p>
 
       <h2>4. GDPR, CCPA &amp; Security Contact</h2>
-      <p>Workspace administrators may request data export or immediate Durable Object state deletion at any time via <a href="/support">ClearCast Support</a>.</p>
+      <p>Workspace administrators may request data export or immediate Durable Object state deletion at any time via <a href="/support">ClearCast Support</a> or directly by emailing <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
     `
   });
 }
@@ -121,8 +129,8 @@ export function renderTermsPage(): string {
         <li>If a board schema change invalidates a column ID referenced by an active recipe, ClearCast automatically transitions that recipe to <code>drift_paused</code> until an authorized user approves the verified remap.</li>
       </ul>
 
-      <h2>3. Availability, Liability &amp; Termination</h2>
-      <p>ClearCast runs globally on Cloudflare Workers and SQLite Durable Objects targeting 99.95% webhook availability. Either party may terminate service at any time by uninstalling the app from the monday.com workspace.</p>
+      <h2>3. Availability, Liability, Native Billing &amp; Termination</h2>
+      <p>ClearCast is billed natively through monday.com Marketplace monetization (Free $0/mo &le;3 users, Team $19/mo &le;15 users, Pro $39/mo &le;50 users, Enterprise $79/mo unlimited users) and runs globally on Cloudflare Workers and SQLite Durable Objects targeting 99.95% webhook availability. Either party may terminate service at any time by uninstalling the app from the monday.com workspace. Contact: <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
     `
   });
 }
@@ -153,7 +161,27 @@ export function renderSupportPage(): string {
       </ul>
 
       <h2>3. Priority Support SLA</h2>
-      <p>Enterprise and Pro monday.com workspaces receive &lt;4 business-hour engineering response for schema verification or webhook signing inquiries via <code>support@clearcast-systems.dev</code>.</p>
+      <p>Enterprise and Pro monday.com workspaces receive &lt;4 business-hour engineering response for schema verification or webhook signing inquiries via <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
     `
+  });
+}
+
+export function renderPricingPage(): string {
+  return wrapProseDocument({
+    title: "Native monday.com Pricing",
+    activePath: "/pricing",
+    description:
+      "ClearCast native monday.com Marketplace seat-tier pricing ($0 Free, $19 Team, $39 Pro, $79 Enterprise) with zero external checkout links and zero-token live webhooks.",
+    bodyHtml: renderPricingBodyHtml()
+  });
+}
+
+export function renderDemoVideoPage(): string {
+  return wrapProseDocument({
+    title: "3-Step Animated Product Walkthrough",
+    activePath: "/demo-video",
+    description:
+      "Zero-login self-playing 3-step visual walkthrough of ClearCast's plain-English formula compiler, 10-item deterministic Before -> After diff table, and <5ms zero-token monday.com webhooks.",
+    bodyHtml: renderDemoVideoBodyHtml()
   });
 }

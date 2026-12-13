@@ -257,10 +257,13 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     expect(snapB.recipes.length).toBe(0);
   });
 
-  it("serves /, /board-view, /how-to-use, /privacy, /terms, /support, /monday-app-manifest.json, and /api/v1/compile", async () => {
+  it("serves /, /board-view, /pricing, /demo-video, /how-to-use, /privacy, /terms, /support, /llms.txt, /sitemap.xml, /robots.txt, /monday-app-manifest.json, and /api/v1/compile", async () => {
     const routes = [
       { path: "/", expectText: "Turn Plain English into Verified Cross-Board Rollups" },
       { path: "/board-view", expectText: "Embedded monday.com Board View Context Active" },
+      { path: "/pricing", expectText: "ClearCast Pricing for monday.com Workspaces" },
+      { path: "/monday-pricing", expectText: "native monday.com Marketplace monetization" },
+      { path: "/demo-video", expectText: "STEP 1 OF 3" },
       { path: "/how-to-use", expectText: "How to Use ClearCast for monday.com" },
       { path: "/privacy", expectText: "Privacy Policy — ClearCast for monday.com" },
       { path: "/terms", expectText: "Terms of Service — ClearCast for monday.com" },
@@ -275,7 +278,34 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
       if (r.path === "/board-view") {
         expect(res.headers.get("Content-Security-Policy")).toContain("https://*.monday.com");
       }
+      if (r.path === "/pricing") {
+        expect(html).toContain("Up to 3 users");
+        expect(html).toContain("$0/mo");
+        expect(html).toContain("Up to 15 users");
+        expect(html).toContain("$19/mo");
+        expect(html).toContain("Up to 50 users");
+        expect(html).toContain("$39/mo");
+        expect(html).toContain("Unlimited users");
+        expect(html).toContain("$79/mo");
+        expect(html.toLowerCase()).not.toContain("polar.sh");
+      }
+      if (r.path === "/how-to-use") {
+        expect(html).toContain("hello@preps.in");
+      }
     }
+
+    const llmsRes = await exports.default.fetch("https://clearcast-monday.example.com/llms.txt");
+    expect(llmsRes.status).toBe(200);
+    expect(await llmsRes.text()).toContain("13051718");
+
+    const sitemapRes = await exports.default.fetch("https://clearcast-monday.example.com/sitemap.xml");
+    expect(sitemapRes.status).toBe(200);
+    expect(sitemapRes.headers.get("Content-Type")).toContain("application/xml");
+    expect(await sitemapRes.text()).toContain("https://clearcast.preps.in/demo-video");
+
+    const robotsRes = await exports.default.fetch("https://clearcast-monday.example.com/robots.txt");
+    expect(robotsRes.status).toBe(200);
+    expect(await robotsRes.text()).toContain("Sitemap: https://clearcast.preps.in/sitemap.xml");
 
     const manifestRes = await exports.default.fetch(
       "https://clearcast-monday.example.com/monday-app-manifest.json"

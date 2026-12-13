@@ -7,12 +7,16 @@
     "version": "1.0.0",
     "category": ["Automations", "Formulas & Reporting", "Project Management", "CRM & RevOps"],
     "developer": {
-      "name": "ClearCast Systems",
-      "website": "https://clearcast-monday.nitin-sngwn.workers.dev",
-      "support_url": "https://clearcast-monday.nitin-sngwn.workers.dev/support",
-      "privacy_policy_url": "https://clearcast-monday.nitin-sngwn.workers.dev/privacy",
-      "terms_of_service_url": "https://clearcast-monday.nitin-sngwn.workers.dev/terms",
-      "documentation_url": "https://clearcast-monday.nitin-sngwn.workers.dev/how-to-use"
+      "name": "PiStack (ClearCast Systems)",
+      "monday_app_id": "13051718",
+      "website": "https://clearcast.preps.in",
+      "pricing_url": "https://clearcast.preps.in/pricing",
+      "demo_video_url": "https://clearcast.preps.in/demo-video",
+      "support_url": "https://clearcast.preps.in/support",
+      "support_email": "hello@preps.in",
+      "privacy_policy_url": "https://clearcast.preps.in/privacy",
+      "terms_of_service_url": "https://clearcast.preps.in/terms",
+      "documentation_url": "https://clearcast.preps.in/how-to-use"
     }
   },
   "oauth": {
@@ -29,14 +33,14 @@
       "type": "board_view",
       "name": "ClearCast Formula Compiler & 10-Item Dry-Run Studio",
       "slug": "clearcast-board-view",
-      "url": "https://clearcast-monday.nitin-sngwn.workers.dev/board-view",
+      "url": "https://clearcast.preps.in/board-view",
       "Description": "Compile plain-English subitem rollups, currency conversions, and business-day SLA rules, verify a 10-item Before -> After diff, and activate <5ms deterministic webhooks."
     },
     {
       "type": "integration",
       "name": "ClearCast Deterministic AST Webhook Plumber",
       "slug": "clearcast-webhook-plumber",
-      "webhook_url": "https://clearcast-monday.nitin-sngwn.workers.dev/api/webhooks/monday",
+      "webhook_url": "https://clearcast.preps.in/api/webhooks/monday",
       "recipes": [
         {
           "name": "When any column or subitem changes, execute verified ClearCast AST recipes and write real monday.com columns",

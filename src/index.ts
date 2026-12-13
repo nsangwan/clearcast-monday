@@ -13,11 +13,14 @@ import { FormulaBoardDO } from "./runtime/formula-board-do";
 import { verifyMondayWebhookAuth } from "./runtime/monday-auth";
 import { VERIFIED_RECIPE_TEMPLATES } from "./templates/recipes";
 import {
+  renderDemoVideoPage,
   renderHowToUsePage,
+  renderPricingPage,
   renderPrivacyPage,
   renderSupportPage,
   renderTermsPage
 } from "./ui/docs-pages";
+import { buildLlmsTxt, buildRobotsTxt, buildSitemapXml } from "./ui/marketplace";
 import { renderStudioPage } from "./ui/studio-page";
 
 export { FormulaBoardDO };
@@ -109,20 +112,61 @@ export default {
         );
       }
 
+      if (request.method === "GET" && (pathname === "/pricing" || pathname === "/monday-pricing")) {
+        return htmlResponse(renderPricingPage(), true);
+      }
+
+      if (request.method === "GET" && pathname === "/demo-video") {
+        return htmlResponse(renderDemoVideoPage(), true);
+      }
+
       if (request.method === "GET" && pathname === "/how-to-use") {
-        return htmlResponse(renderHowToUsePage());
+        return htmlResponse(renderHowToUsePage(), true);
       }
 
       if (request.method === "GET" && pathname === "/privacy") {
-        return htmlResponse(renderPrivacyPage());
+        return htmlResponse(renderPrivacyPage(), true);
       }
 
       if (request.method === "GET" && pathname === "/terms") {
-        return htmlResponse(renderTermsPage());
+        return htmlResponse(renderTermsPage(), true);
       }
 
       if (request.method === "GET" && pathname === "/support") {
-        return htmlResponse(renderSupportPage());
+        return htmlResponse(renderSupportPage(), true);
+      }
+
+      if (request.method === "GET" && pathname === "/robots.txt") {
+        return new Response(buildRobotsTxt(), {
+          status: 200,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "public, max-age=3600",
+            "X-Content-Type-Options": "nosniff"
+          }
+        });
+      }
+
+      if (request.method === "GET" && pathname === "/sitemap.xml") {
+        return new Response(buildSitemapXml(), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/xml; charset=utf-8",
+            "Cache-Control": "public, max-age=3600",
+            "X-Content-Type-Options": "nosniff"
+          }
+        });
+      }
+
+      if (request.method === "GET" && pathname === "/llms.txt") {
+        return new Response(buildLlmsTxt(), {
+          status: 200,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "public, max-age=3600",
+            "X-Content-Type-Options": "nosniff"
+          }
+        });
       }
 
       if (request.method === "GET" && pathname === "/monday-app-manifest.json") {
