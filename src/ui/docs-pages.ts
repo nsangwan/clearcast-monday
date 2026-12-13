@@ -25,6 +25,7 @@ function wrapProseDocument(args: {
     </article>
   </main>
   ${renderFooter()}
+  <script defer src="https://ops.preps.in/beacon.js" data-app="clearcast-monday"></script>
 </body>
 </html>`;
 }

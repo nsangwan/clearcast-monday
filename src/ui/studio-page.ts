@@ -414,6 +414,19 @@ export function renderStudioPage(opts: {
       const span = document.createElement("span");
       span.textContent = detail;
       box.append(strong, span);
+      if (kind === "danger" || kind === "warn") {
+        const flagBtn = document.createElement("button");
+        flagBtn.type = "button";
+        flagBtn.className = "btn btn-secondary";
+        flagBtn.style.marginLeft = "0.75rem";
+        flagBtn.style.padding = "0.28rem 0.6rem";
+        flagBtn.style.fontSize = "0.78rem";
+        flagBtn.setAttribute("data-ops-report", "");
+        flagBtn.setAttribute("data-ops-rule", kind === "danger" ? "AST_COMPILE_BLOCKED" : "SCHEMA_DRIFT_EDGE_CASE");
+        flagBtn.setAttribute("data-ops-detail", (title + ": " + detail).slice(0, 220));
+        flagBtn.textContent = "Flag formula edge case for auto-fix — sends rule diagnostics to PiStack engineering";
+        box.append(flagBtn);
+      }
       statusRegion.append(box);
     }
 
@@ -896,6 +909,7 @@ export function renderStudioPage(opts: {
 
     refreshBoardRuntime();
   </script>
+  <script defer src="https://ops.preps.in/beacon.js" data-app="clearcast-monday"></script>
 </body>
 </html>`;
 }

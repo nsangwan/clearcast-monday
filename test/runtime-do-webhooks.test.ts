@@ -1,5 +1,7 @@
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
 import {
   createMondayWebhookJwt,
   verifyMondayWebhookAuth
@@ -334,5 +336,76 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     expect(compileJson.ok).toBe(true);
     expect(compileJson.dryRun.itemsEvaluated).toBe(10);
     expect(compileJson.dryRun.totalCellMutations).toBeGreaterThan(0);
+  });
+
+  it("allows https://ops.preps.in in CSP, embeds /beacon.js + data-ops-report, and emits funnel & verifier_fail telemetry", async () => {
+    const studioRes = await exports.default.fetch("https://clearcast-monday.example.com/board-view");
+    const csp = studioRes.headers.get("Content-Security-Policy") ?? "";
+    expect(csp).toContain("script-src 'self' 'unsafe-inline' https://ops.preps.in");
+    expect(csp).toContain("connect-src 'self' https://api.monday.com https://ops.preps.in");
+    const html = await studioRes.text();
+    expect(html).toContain('src="https://ops.preps.in/beacon.js" data-app="clearcast-monday"');
+    expect(html).toContain("data-ops-report");
+
+    const captured: any[] = [];
+    const sentryEnvelopes: string[] = [];
+    const origFetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (urlStr === "https://ops.preps.in/v1/ingest") {
+        captured.push(JSON.parse(String(init?.body ?? "{}")));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (urlStr.includes("o4511750465650688.ingest.de.sentry.io/api/4512593907089488/envelope/")) {
+        sentryEnvelopes.push(String(init?.body ?? ""));
+        return new Response(JSON.stringify({ id: "00000000000000000000000000000000" }), { status: 200 });
+      }
+      return origFetch(input as any, init);
+    });
+
+    try {
+      const ctx = createExecutionContext();
+      const shortRes = await worker.fetch(
+        new Request("https://clearcast.preps.in/api/v1/compile", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-ops-telemetry-test": "1"
+          },
+          body: JSON.stringify({ prompt: "x" })
+        }),
+        env,
+        ctx
+      );
+      expect(shortRes.status).toBe(400);
+      await waitOnExecutionContext(ctx);
+
+      expect(captured).toContainEqual(
+        expect.objectContaining({
+          app: "clearcast-monday",
+          kind: "funnel",
+          stage: "real_run",
+          route: "/api/v1/compile"
+        })
+      );
+      expect(captured).toContainEqual(
+        expect.objectContaining({
+          app: "clearcast-monday",
+          kind: "friction",
+          route: "/api/v1/compile",
+          category: "verifier_fail",
+          rule: "PROMPT_TOO_SHORT"
+        })
+      );
+      expect(sentryEnvelopes).toHaveLength(1);
+      const sentryPayload = JSON.parse(sentryEnvelopes[0]!.split("\n")[2]!);
+      expect(sentryPayload.level).toBe("warning");
+      expect(sentryPayload.tags).toMatchObject({
+        app: "clearcast-monday",
+        rule: "PROMPT_TOO_SHORT"
+      });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

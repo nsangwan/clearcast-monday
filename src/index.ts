@@ -22,6 +22,7 @@ import {
 } from "./ui/docs-pages";
 import { buildLlmsTxt, buildRobotsTxt, buildSitemapXml } from "./ui/marketplace";
 import { renderStudioPage } from "./ui/studio-page";
+import { OPS_APP, emitOps, sanitizeOpsMessage } from "./opsTelemetry";
 
 export { FormulaBoardDO };
 
@@ -35,7 +36,7 @@ function htmlResponse(html: string, allowMondayIframe: boolean = false): Respons
       "Content-Type": "text/html; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
-      "Content-Security-Policy": `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.monday.com; ${frameAncestors}`
+      "Content-Security-Policy": `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://ops.preps.in; img-src 'self' data:; connect-src 'self' https://api.monday.com https://ops.preps.in; ${frameAncestors}`
     }
   });
 }
@@ -290,9 +291,23 @@ export default {
 
       // Compile + Static Verifier + 10-Item Dry-Run Diff: POST /api/v1/compile
       if (request.method === "POST" && pathname === "/api/v1/compile") {
+        emitOps(ctx, request, {
+          app: OPS_APP,
+          kind: "funnel",
+          stage: "real_run",
+          route: pathname
+        });
         const body = await parseJsonOrFormBody(request);
         const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
         if (prompt.length < 4) {
+          emitOps(ctx, request, {
+            app: OPS_APP,
+            kind: "friction",
+            route: pathname,
+            category: "verifier_fail",
+            rule: "PROMPT_TOO_SHORT",
+            message: "Formula instruction shorter than 4 characters."
+          });
           return jsonResponse(
             {
               error:
@@ -326,6 +341,22 @@ export default {
           itemsOverride
         });
 
+        if (!compiled.verification.valid) {
+          const firstDiag =
+            compiled.verification.diagnostics.find((d) => d.severity === "error") ??
+            compiled.verification.diagnostics[0];
+          emitOps(ctx, request, {
+            app: OPS_APP,
+            kind: "friction",
+            route: pathname,
+            category: "verifier_fail",
+            rule: firstDiag?.code || "AST_VERIFIER_FAIL",
+            message: sanitizeOpsMessage(
+              firstDiag?.message || "Static AST schema verification rejected draft formula."
+            )
+          });
+        }
+
         ctx.waitUntil(
           Promise.resolve().then(() => {
             console.log(
@@ -358,6 +389,14 @@ export default {
           ast?: ClearCastRecipeAst;
         };
         if (!body.ast || !Array.isArray(body.ast.actions)) {
+          emitOps(ctx, request, {
+            app: OPS_APP,
+            kind: "friction",
+            route: pathname,
+            category: "verifier_fail",
+            rule: "MISSING_RECIPE_AST",
+            message: "Attempted recipe activation without verified ClearCastRecipeAst actions."
+          });
           return jsonResponse(
             {
               error:
@@ -368,13 +407,28 @@ export default {
         }
         const boardId = sanitizeBoardId(body.boardId);
         const stub = env.FORMULA_BOARD_DO.getByName(boardId);
-        const activated = await stub.activateRecipe({
-          boardId,
-          name: body.name ?? body.ast.name,
-          prompt: body.prompt ?? body.ast.description,
-          ast: body.ast
-        });
-        return jsonResponse({ ok: true, recipe: activated }, 201);
+        try {
+          const activated = await stub.activateRecipe({
+            boardId,
+            name: body.name ?? body.ast.name,
+            prompt: body.prompt ?? body.ast.description,
+            ast: body.ast
+          });
+          return jsonResponse({ ok: true, recipe: activated }, 201);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg.includes("Cannot activate unverified AST")) {
+            emitOps(ctx, request, {
+              app: OPS_APP,
+              kind: "friction",
+              route: pathname,
+              category: "verifier_fail",
+              rule: "ACTIVATE_UNVERIFIED_AST",
+              message: sanitizeOpsMessage(msg)
+            });
+          }
+          throw err;
+        }
       }
 
       // Monday.com Webhook Endpoint: POST /api/webhooks/monday
@@ -539,6 +593,14 @@ export default {
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      emitOps(ctx, request, {
+        app: OPS_APP,
+        kind: "error",
+        route: pathname,
+        errorName: error instanceof Error ? error.name : "Error",
+        message: sanitizeOpsMessage(message),
+        stack: error instanceof Error ? error.stack : undefined
+      });
       console.error(
         JSON.stringify({
           message: "unhandled_worker_error",
