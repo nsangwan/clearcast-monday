@@ -1,4 +1,4 @@
-import { renderDemoVideoBodyHtml, renderPricingBodyHtml, SUPPORT_EMAIL } from "./marketplace";
+import { CLEARCAST_BASE_URL, renderDemoVideoBodyHtml, renderPricingBodyHtml, SUPPORT_EMAIL } from "./marketplace";
 import { CLEARCAST_STYLES, escapeHtml } from "./styles";
 import { renderFooter, renderNavHeader } from "./studio-page";
 
@@ -13,6 +13,7 @@ function wrapProseDocument(args: {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="canonical" href="${CLEARCAST_BASE_URL}${args.activePath}">
   <title>${escapeHtml(args.title)} — ClearCast for monday.com</title>
   <meta name="description" content="${escapeHtml(args.description)}">
   <style>${CLEARCAST_STYLES}</style>
@@ -25,7 +26,7 @@ function wrapProseDocument(args: {
     </article>
   </main>
   ${renderFooter()}
-  <script defer src="https://ops.preps.in/beacon.js" data-app="clearcast-monday"></script>
+  <script defer src="https://ops.pistacks.com/beacon.js" data-app="clearcast-monday"></script>
 </body>
 </html>`;
 }

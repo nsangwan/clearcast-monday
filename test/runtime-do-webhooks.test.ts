@@ -259,6 +259,19 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     expect(snapB.recipes.length).toBe(0);
   });
 
+  it.each(["clearcast.pistacks.com", "clearcast.preps.in"])(
+    "serves embedded views directly on %s with query-free primary canonicals",
+    async (host) => {
+      for (const path of ["/board-view", "/pricing", "/monday-pricing"]) {
+        const res = await exports.default.fetch(`https://${host}${path}?boardId=123`, { redirect: "manual" });
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'self' https://*.monday.com https://monday.com");
+        const canonicalPath = path === "/monday-pricing" ? "/pricing" : path;
+        expect(await res.text()).toContain(`<link rel="canonical" href="https://clearcast.pistacks.com${canonicalPath}">`);
+      }
+    }
+  );
+
   it("serves /, /board-view, /pricing, /demo-video, /how-to-use, /privacy, /terms, /support, /llms.txt, /sitemap.xml, /robots.txt, /monday-app-manifest.json, and /api/v1/compile", async () => {
     const routes = [
       { path: "/", expectText: "Turn Plain English into Verified Cross-Board Rollups" },
@@ -292,7 +305,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
         expect(html.toLowerCase()).not.toContain("polar.sh");
       }
       if (r.path === "/how-to-use") {
-        expect(html).toContain("hello@preps.in");
+        expect(html).toContain("hello@pistacks.com");
       }
     }
 
@@ -303,11 +316,11 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     const sitemapRes = await exports.default.fetch("https://clearcast-monday.example.com/sitemap.xml");
     expect(sitemapRes.status).toBe(200);
     expect(sitemapRes.headers.get("Content-Type")).toContain("application/xml");
-    expect(await sitemapRes.text()).toContain("https://clearcast.preps.in/demo-video");
+    expect(await sitemapRes.text()).toContain("https://clearcast.pistacks.com/demo-video");
 
     const robotsRes = await exports.default.fetch("https://clearcast-monday.example.com/robots.txt");
     expect(robotsRes.status).toBe(200);
-    expect(await robotsRes.text()).toContain("Sitemap: https://clearcast.preps.in/sitemap.xml");
+    expect(await robotsRes.text()).toContain("Sitemap: https://clearcast.pistacks.com/sitemap.xml");
 
     const manifestRes = await exports.default.fetch(
       "https://clearcast-monday.example.com/monday-app-manifest.json"
@@ -338,13 +351,13 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     expect(compileJson.dryRun.totalCellMutations).toBeGreaterThan(0);
   });
 
-  it("allows https://ops.preps.in in CSP, embeds /beacon.js + data-ops-report, and emits funnel & verifier_fail telemetry", async () => {
+  it("allows https://ops.pistacks.com in CSP, embeds /beacon.js + data-ops-report, and emits funnel & verifier_fail telemetry", async () => {
     const studioRes = await exports.default.fetch("https://clearcast-monday.example.com/board-view");
     const csp = studioRes.headers.get("Content-Security-Policy") ?? "";
-    expect(csp).toContain("script-src 'self' 'unsafe-inline' https://ops.preps.in");
-    expect(csp).toContain("connect-src 'self' https://api.monday.com https://ops.preps.in");
+    expect(csp).toContain("script-src 'self' 'unsafe-inline' https://ops.pistacks.com");
+    expect(csp).toContain("connect-src 'self' https://api.monday.com https://ops.pistacks.com");
     const html = await studioRes.text();
-    expect(html).toContain('src="https://ops.preps.in/beacon.js" data-app="clearcast-monday"');
+    expect(html).toContain('src="https://ops.pistacks.com/beacon.js" data-app="clearcast-monday"');
     expect(html).toContain("data-ops-report");
 
     const captured: any[] = [];
@@ -352,7 +365,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     const origFetch = globalThis.fetch;
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (urlStr === "https://ops.preps.in/v1/ingest") {
+      if (urlStr === "https://ops.pistacks.com/v1/ingest") {
         captured.push(JSON.parse(String(init?.body ?? "{}")));
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
@@ -366,7 +379,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     try {
       const ctx = createExecutionContext();
       const shortRes = await worker.fetch(
-        new Request("https://clearcast.preps.in/api/v1/compile", {
+        new Request("https://clearcast.pistacks.com/api/v1/compile", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",

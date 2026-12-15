@@ -1,6 +1,10 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "clearcast-monday",
+  "routes": [
+    { "pattern": "clearcast.pistacks.com", "custom_domain": true },
+    { "pattern": "clearcast.preps.in", "custom_domain": true }
+  ],
   "main": "src/index.ts",
   "compatibility_date": "2026-12-12",
   "compatibility_flags": [

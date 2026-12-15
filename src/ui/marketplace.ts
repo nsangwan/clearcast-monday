@@ -3,9 +3,9 @@
  * and Crawler/LLM Discovery Routes for ClearCast (App ID 13051718).
  */
 
-export const CLEARCAST_BASE_URL = "https://clearcast.preps.in";
+export const CLEARCAST_BASE_URL = "https://clearcast.pistacks.com";
 export const CLEARCAST_APP_ID = "13051718";
-export const SUPPORT_EMAIL = "hello@preps.in";
+export const SUPPORT_EMAIL = "hello@pistacks.com";
 
 export function renderPricingBodyHtml(): string {
   return `
@@ -156,7 +156,7 @@ export function renderDemoVideoBodyHtml(): string {
 
     <div class="cc-viewport" role="region" aria-label="Animated 3-step ClearCast product walkthrough">
       <div class="cc-topbar">
-        <span><strong>ClearCast Formula Studio</strong> &bull; monday.com App ID ${CLEARCAST_APP_ID} &bull; <code>clearcast.preps.in</code></span>
+        <span><strong>ClearCast Formula Studio</strong> &bull; monday.com App ID ${CLEARCAST_APP_ID} &bull; <code>clearcast.pistacks.com</code></span>
         <span style="color:#34d399;font-weight:700;">0 monday AI Credits &bull; Zero eval() &bull; &lt;5ms Webhooks</span>
       </div>
       <div class="cc-track"><div class="cc-bar"></div></div>

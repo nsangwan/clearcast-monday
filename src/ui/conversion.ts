@@ -1,7 +1,7 @@
 import { VERIFIED_RECIPE_TEMPLATES } from "../templates/recipes";
 import { escapeHtml } from "./styles";
 
-export const OPS_BEACON_URL = "https://ops.preps.in/v1/beacon";
+export const OPS_BEACON_URL = "https://ops.pistacks.com/v1/beacon";
 export const CLEARCAST_APP_SLUG = "clearcast-monday";
 export const MIN_PROMPT_LENGTH = 4;
 export const CLEARCAST_PRO_PRICING_PATH = "/pricing";
@@ -241,7 +241,7 @@ export interface BeaconTransport {
 }
 
 /**
- * Sends an upgrade_click funnel event to https://ops.preps.in/v1/beacon via sendBeacon
+ * Sends an upgrade_click funnel event to https://ops.pistacks.com/v1/beacon via sendBeacon
  * with a keepalive fetch fallback.
  */
 export function emitUpgradeClickBeacon(
@@ -308,7 +308,7 @@ export interface UpgradeClickEventLike {
 
 /**
  * Creates a deduplicated click handler for [data-upgrade-cta] links.
- * Always calls stopPropagation() so ops.preps.in/beacon.js never double-counts /pricing clicks,
+ * Always calls stopPropagation() so ops.pistacks.com/beacon.js never double-counts /pricing clicks,
  * and deduplicates repeated clicks for the same CTA context until reset on the next compile.
  */
 export function createDeduplicatedUpgradeClickHandler(options?: {

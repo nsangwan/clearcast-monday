@@ -8,8 +8,8 @@ Ready-to-paste Developer Center & Marketplace WorkForm submission answers for **
 
 - **App Name:** `ClearCast — AI-Verified Cross-Board Formula & Rollup Automations`
 - **monday.com App ID:** `13051718`
-- **Vendor / Publisher:** PiStack (`hello@preps.in`)
-- **Production Base URL:** `https://clearcast.preps.in`
+- **Vendor / Publisher:** PiStack (`hello@pistacks.com`)
+- **Production Base URL:** `https://clearcast.pistacks.com`
 - **Monetization Model:** Native `monday.com` Marketplace Monetization (`Free: $0/mo ≤3 users`, `Team: $19/mo ≤15 users`, `Pro: $39/mo ≤50 users`, `Enterprise: $79/mo unlimited users`)
 
 ---
@@ -65,19 +65,19 @@ ClearCast uses Cloudflare Workers AI (@cf/meta/llama-3.3-70b-instruct-fp8-fast) 
 
 ## 6. Required Marketplace & Compliance URLs
 
-- **Pricing URL (Native monday.com Monetization):** `https://clearcast.preps.in/pricing`
-- **How to Use / Setup & Reviewer Verification Guide:** `https://clearcast.preps.in/how-to-use`
-- **Shareable Zero-Login Reviewer Demo Video / Animated Walkthrough URL:** `https://clearcast.preps.in/demo-video`
-- **Privacy Policy URL:** `https://clearcast.preps.in/privacy`
-- **Terms of Service URL:** `https://clearcast.preps.in/terms`
-- **Support URL:** `https://clearcast.preps.in/support`
-- **Support Email:** `hello@preps.in`
-- **LLM & Crawler Discovery Endpoints:** `https://clearcast.preps.in/llms.txt`, `https://clearcast.preps.in/sitemap.xml`, `https://clearcast.preps.in/robots.txt`
+- **Pricing URL (Native monday.com Monetization):** `https://clearcast.pistacks.com/pricing`
+- **How to Use / Setup & Reviewer Verification Guide:** `https://clearcast.pistacks.com/how-to-use`
+- **Shareable Zero-Login Reviewer Demo Video / Animated Walkthrough URL:** `https://clearcast.pistacks.com/demo-video`
+- **Privacy Policy URL:** `https://clearcast.pistacks.com/privacy`
+- **Terms of Service URL:** `https://clearcast.pistacks.com/terms`
+- **Support URL:** `https://clearcast.pistacks.com/support`
+- **Support Email:** `hello@pistacks.com`
+- **LLM & Crawler Discovery Endpoints:** `https://clearcast.pistacks.com/llms.txt`, `https://clearcast.pistacks.com/sitemap.xml`, `https://clearcast.pistacks.com/robots.txt`
 
 ### Feature Deployment URLs (`Feature Details > 2. Deployment > External hosting` -> Promote to `Live`)
 
-- **Board View:** `https://clearcast.preps.in/board-view` — Configure under Feature Details > 2. Deployment > External hosting and promote to Live.
-- **Integration Webhook:** `https://clearcast.preps.in/api/webhooks/monday` — Echoes monday challenge JSON immediately and verifies HS256 Authorization JWT.
+- **Board View:** `https://clearcast.pistacks.com/board-view` — Configure under Feature Details > 2. Deployment > External hosting and promote to Live.
+- **Integration Webhook:** `https://clearcast.pistacks.com/api/webhooks/monday` — Echoes monday challenge JSON immediately and verifies HS256 Authorization JWT.
 
 ---
 

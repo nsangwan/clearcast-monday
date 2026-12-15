@@ -1,3 +1,4 @@
+import { CLEARCAST_BASE_URL, SUPPORT_EMAIL } from "./marketplace";
 import type { BoardSchema } from "../ast/types";
 import { VERIFIED_RECIPE_TEMPLATES } from "../templates/recipes";
 import {
@@ -58,7 +59,8 @@ export function renderFooter(): string {
       <a href="/privacy">Privacy</a> ·
       <a href="/terms">Terms</a> ·
       <a href="/support">Support</a> ·
-      <a href="mailto:hello@preps.in">hello@preps.in</a>
+      <a href="https://pistacks.com" target="_blank" rel="noopener">PiStack</a> ·
+      <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>
     </div>
   </div>
 </footer>`;
@@ -191,6 +193,7 @@ export function renderStudioPage(opts: {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="canonical" href="${CLEARCAST_BASE_URL}${activePath}">
   <title>${escapeHtml(pageTitle)}</title>
   <meta name="description" content="Compile plain-English monday.com subitem rollups, currency conversions, and business-day SLA formulas into verified, zero-token <5ms deterministic column automations.">
   <style>${CLEARCAST_STYLES}</style>
@@ -1104,7 +1107,7 @@ export function renderStudioPage(opts: {
 
     refreshBoardRuntime();
   </script>
-  <script defer src="https://ops.preps.in/beacon.js" data-app="clearcast-monday"></script>
+  <script defer src="https://ops.pistacks.com/beacon.js" data-app="clearcast-monday"></script>
 </body>
 </html>`;
 }

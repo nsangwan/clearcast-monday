@@ -62,7 +62,7 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
       }
 
       // Deduped upgrade_click beacon wiring & sample run mode
-      expect(html).toContain("https://ops.preps.in/v1/beacon");
+      expect(html).toContain("https://ops.pistacks.com/v1/beacon");
       expect(html).toContain("upgrade_click");
       expect(html).toContain("stopPropagation()");
       expect(html).toContain('runMode: "sample"');
@@ -170,7 +170,7 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
     expect(fourChars.message).toContain("4 characters ready");
   });
 
-  it("classifies sample_run vs real_run cleanly and emits accurate ops.preps.in telemetry without unmocked live traffic", async () => {
+  it("classifies sample_run vs real_run cleanly and emits accurate ops.pistacks.com telemetry without unmocked live traffic", async () => {
     expect(
       resolveCompileTelemetryStage({
         runMode: "sample",
@@ -201,12 +201,12 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
       context: "custom"
     });
 
-    // Verify normal Vitest requests skip ops.preps.in automatically
-    expect(shouldSkipOpsFetch(new Request("https://clearcast.preps.in/api/v1/compile"))).toBe(true);
+    // Verify normal Vitest requests skip ops.pistacks.com automatically
+    expect(shouldSkipOpsFetch(new Request("https://clearcast.pistacks.com/api/v1/compile"))).toBe(true);
     const noTrafficSpy = vi.spyOn(globalThis, "fetch");
     await reportOps(
       { app: "clearcast-monday", kind: "funnel", stage: "sample_run", route: "/api/v1/compile" },
-      new Request("https://clearcast.preps.in/api/v1/compile")
+      new Request("https://clearcast.pistacks.com/api/v1/compile")
     );
     expect(noTrafficSpy).not.toHaveBeenCalled();
     noTrafficSpy.mockRestore();
@@ -216,7 +216,7 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
     const origFetch = globalThis.fetch;
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (urlStr === "https://ops.preps.in/v1/ingest") {
+      if (urlStr === "https://ops.pistacks.com/v1/ingest") {
         captured.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
@@ -230,7 +230,7 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
       const preset = FORMULA_PRESETS[2]!; // Tiered Sales Commission %
       const ctxSample = createExecutionContext();
       const sampleRes = await worker.fetch(
-        new Request("https://clearcast.preps.in/api/v1/compile", {
+        new Request("https://clearcast.pistacks.com/api/v1/compile", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -270,7 +270,7 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
 
       const ctxReal = createExecutionContext();
       const realRes = await worker.fetch(
-        new Request("https://clearcast.preps.in/api/v1/compile", {
+        new Request("https://clearcast.pistacks.com/api/v1/compile", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -424,7 +424,7 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
     });
     expect(sentFallback).toBe(true);
     expect(fetchCalls, "fetch fallback should emit 1 beacon").toHaveLength(1);
-    expect(fetchCalls[0]!.url).toBe("https://ops.preps.in/v1/beacon");
+    expect(fetchCalls[0]!.url).toBe("https://ops.pistacks.com/v1/beacon");
     expect(fetchCalls[0]!.keepalive).toBe(true);
     expect(JSON.parse(fetchCalls[0]!.body)).toMatchObject({
       app: "clearcast-monday",

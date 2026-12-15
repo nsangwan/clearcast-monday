@@ -40,7 +40,7 @@ function htmlResponse(html: string, allowMondayIframe: boolean = false): Respons
       "Content-Type": "text/html; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
-      "Content-Security-Policy": `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://ops.preps.in; img-src 'self' data:; connect-src 'self' https://api.monday.com https://ops.preps.in; ${frameAncestors}`
+      "Content-Security-Policy": `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://ops.pistacks.com; img-src 'self' data:; connect-src 'self' https://api.monday.com https://ops.pistacks.com; ${frameAncestors}`
     }
   });
 }
