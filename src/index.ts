@@ -21,6 +21,10 @@ import {
   renderTermsPage
 } from "./ui/docs-pages";
 import { buildLlmsTxt, buildRobotsTxt, buildSitemapXml } from "./ui/marketplace";
+import {
+  buildPostCompileProCardModel,
+  resolveCompileTelemetryStage
+} from "./ui/conversion";
 import { renderStudioPage } from "./ui/studio-page";
 import { OPS_APP, emitOps, sanitizeOpsMessage } from "./opsTelemetry";
 
@@ -291,14 +295,20 @@ export default {
 
       // Compile + Static Verifier + 10-Item Dry-Run Diff: POST /api/v1/compile
       if (request.method === "POST" && pathname === "/api/v1/compile") {
+        const body = await parseJsonOrFormBody(request);
+        const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+        const telemetry = resolveCompileTelemetryStage({
+          runMode: body.runMode,
+          presetId: body.presetId,
+          prompt
+        });
         emitOps(ctx, request, {
           app: OPS_APP,
           kind: "funnel",
-          stage: "real_run",
-          route: pathname
+          stage: telemetry.stage,
+          route: pathname,
+          context: telemetry.context
         });
-        const body = await parseJsonOrFormBody(request);
-        const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
         if (prompt.length < 4) {
           emitOps(ctx, request, {
             app: OPS_APP,
@@ -373,9 +383,19 @@ export default {
           })
         );
 
+        const proUpgrade = buildPostCompileProCardModel({
+          recipeName: compiled.compiledAst.name,
+          valid: compiled.verification.valid,
+          itemsEvaluated: compiled.dryRun.itemsEvaluated,
+          totalCellMutations: compiled.dryRun.totalCellMutations
+        });
+
         return jsonResponse({
           ok: compiled.verification.valid,
           boardId,
+          runMode: telemetry.stage === "sample_run" ? "sample" : "real",
+          ...(telemetry.matchedPresetId ? { presetId: telemetry.matchedPresetId } : {}),
+          proUpgrade,
           ...compiled
         });
       }

@@ -212,7 +212,7 @@ export function compileNaturalLanguagePattern(
   if (
     previousAst &&
     /\b(change|lower|raise|update|adjust|instead|also|threshold|convert|rate)\b/i.test(lower) &&
-    !/\b(sum|multiply|sku|invoice|sla|average)\b/i.test(lower)
+    !/\b(sum|multiply|sku|invoice|sla|average|commission|tiered)\b/i.test(lower)
   ) {
     const steered = steerExistingAst(previousAst, trimmed);
     return attemptDeterministicAstRepair(steered, schema).repairedAst;
@@ -501,6 +501,107 @@ export function compileNaturalLanguagePattern(
       {
         version: "1.0",
         name: "Business-Day SLA Breach Calculator",
+        description: trimmed,
+        triggerSources: ["item"],
+        actions
+      },
+      schema
+    ).repairedAst;
+  }
+
+  // Pattern 5a: Tiered Sales Commission % & Payout
+  if (/\b(commission|payout|tiered\s+sales|accelerator)\b/i.test(lower)) {
+    const dealCol = pickCol(schema, ["deal_value", "budget"], "numbers")!;
+    const rateCol = pickCol(schema, ["utilization_pct", "win_probability"], "numbers");
+    const payoutCol = pickCol(schema, ["weighted_forecast", "billed_total", "total_burn"], "numbers")!;
+    const tierCol = pickCol(schema, ["forecast_tier", "budget_health"], "status");
+
+    const rateExpr: AstExpr = {
+      op: "IF",
+      condition: {
+        op: "CMP",
+        comparator: "GTE",
+        left: { op: "COLUMN_REF", columnId: dealCol.id },
+        right: { op: "LITERAL", value: 120000 }
+      },
+      thenExpr: { op: "LITERAL", value: 12 },
+      elseExpr: {
+        op: "IF",
+        condition: {
+          op: "CMP",
+          comparator: "GTE",
+          left: { op: "COLUMN_REF", columnId: dealCol.id },
+          right: { op: "LITERAL", value: 75000 }
+        },
+        thenExpr: { op: "LITERAL", value: 8 },
+        elseExpr: { op: "LITERAL", value: 5 }
+      }
+    };
+
+    const actions: RecipeAction[] = [];
+    const separateRateCol = rateCol && rateCol.id !== payoutCol.id && rateCol.id !== dealCol.id;
+    if (separateRateCol) {
+      actions.push({
+        kind: "SET_COLUMN",
+        targetColumnId: rateCol.id,
+        expression: rateExpr
+      });
+    }
+
+    actions.push({
+      kind: "SET_COLUMN",
+      targetColumnId: payoutCol.id,
+      expression: {
+        op: "ROUND",
+        decimals: 2,
+        value: {
+          op: "MUL",
+          left: { op: "COLUMN_REF", columnId: dealCol.id },
+          right: {
+            op: "DIV",
+            numerator: separateRateCol
+              ? { op: "COLUMN_REF", columnId: rateCol.id }
+              : rateExpr,
+            denominator: { op: "LITERAL", value: 100 },
+            onDivideByZero: 0
+          }
+        }
+      }
+    });
+
+    if (tierCol) {
+      const labels = tierCol.labels ?? ["Commit", "Upside", "Pipeline"];
+      actions.push({
+        kind: "SET_COLUMN",
+        targetColumnId: tierCol.id,
+        expression: {
+          op: "IF",
+          condition: {
+            op: "CMP",
+            comparator: "GTE",
+            left: { op: "COLUMN_REF", columnId: dealCol.id },
+            right: { op: "LITERAL", value: 120000 }
+          },
+          thenExpr: { op: "LITERAL", value: labels[0]! },
+          elseExpr: {
+            op: "IF",
+            condition: {
+              op: "CMP",
+              comparator: "GTE",
+              left: { op: "COLUMN_REF", columnId: dealCol.id },
+              right: { op: "LITERAL", value: 75000 }
+            },
+            thenExpr: { op: "LITERAL", value: labels[1] ?? labels[0]! },
+            elseExpr: { op: "LITERAL", value: labels[labels.length - 1]! }
+          }
+        }
+      });
+    }
+
+    return attemptDeterministicAstRepair(
+      {
+        version: "1.0",
+        name: "Tiered Sales Commission % & Payout",
         description: trimmed,
         triggerSources: ["item"],
         actions

@@ -1,5 +1,15 @@
 import type { BoardSchema } from "../ast/types";
 import { VERIFIED_RECIPE_TEMPLATES } from "../templates/recipes";
+import {
+  buildPostCompileProCardModel,
+  CLEARCAST_APP_SLUG,
+  CLEARCAST_PRO_PRICING_PATH,
+  FORMULA_PRESETS,
+  MIN_PROMPT_LENGTH,
+  OPS_BEACON_URL,
+  PROMPT_GUIDANCE_TEMPLATES,
+  renderPostCompileProCardHtml
+} from "./conversion";
 import { CLEARCAST_STYLES, escapeHtml } from "./styles";
 
 export function renderNavHeader(activePath: string): string {
@@ -88,6 +98,20 @@ export function renderStudioPage(opts: {
     )
     .join("");
 
+  const presetsHtml = FORMULA_PRESETS.map(
+    (preset) => `<button
+      type="button"
+      class="preset-btn js-run-preset"
+      data-preset-id="${escapeHtml(preset.id)}"
+      data-prompt="${escapeHtml(preset.prompt)}"
+      aria-pressed="false"
+    >
+      <span class="preset-btn-meta">${escapeHtml(preset.category)}</span>
+      <span class="preset-btn-title">${escapeHtml(preset.label)}</span>
+      <span class="preset-btn-sub">${escapeHtml(preset.summary)}</span>
+    </button>`
+  ).join("");
+
   const templatesHtml = VERIFIED_RECIPE_TEMPLATES.map(
     (tpl) => `<article class="template-card">
       <div>
@@ -102,6 +126,7 @@ export function renderStudioPage(opts: {
       <button
         type="button"
         class="btn btn-secondary js-load-template"
+        data-template-id="${escapeHtml(tpl.id)}"
         data-prompt="${escapeHtml(tpl.plainEnglishPrompt)}"
       >
         Load “${escapeHtml(tpl.title)}” &amp; Preview 10-Item Diff (Populates compiler without altering live rows)
@@ -175,17 +200,17 @@ export function renderStudioPage(opts: {
   <main class="container">
     <section class="hero" aria-labelledby="hero-heading">
       <div class="badge-row">
-        <span class="pill">${isBoardView ? "Embedded monday.com Board View Context Active" : "ClearCast 2027 Deterministic AST Plumber"}</span>
-        <span class="pill pill-success">Zero eval() / Zero new Function()</span>
-        <span class="pill pill-success">&lt;5ms Webhook Runtime · 0 LLM Tokens</span>
-        <span id="monday-sdk-status" class="pill pill-warn">Sandbox Board Connected (${escapeHtml(opts.boardId)}) — Auto-switches to live monday.com iframe context when embedded</span>
+        <span class="pill">${isBoardView ? "Embedded monday.com Board View Context Active" : "Deterministic AST Formula Engine for monday.com RevOps & Finance"}</span>
+        <span class="pill pill-success">0 monday AI Credits Consumed</span>
+        <span class="pill pill-success">&lt;5ms Zero-Token Webhooks · Zero eval()</span>
+        <span id="monday-sdk-status" class="pill pill-warn">Sandbox Board Connected (${escapeHtml(opts.boardId)}) — Click any 1-click preset below to preview a live 10-item board diff</span>
       </div>
       <h1 id="hero-heading">${
         isBoardView
           ? "Compile, Dry-Run Verify & Activate Real Column Automations for This Board"
-          : "Turn Plain English into Verified Cross-Board Rollups & Real monday.com Column Writes"
+          : "Turn Plain English into Verified Cross-Board Rollups & Deterministic monday.com Formulas"
       }</h1>
-      <p>Describe your subitem cost filter, multi-currency rollup, weighted pipeline forecast, or business-day SLA rule in plain English. ClearCast verifies every column ID against your board schema, shows an exact <strong>10-Item Before → After Diff Table</strong> before touching a single row, and executes live monday.com webhooks deterministically in <strong>&lt;5ms with zero LLM tokens</strong>.</p>
+      <p>Compile natural-language RevOps and Finance business rules — weighted pipeline stages, multi-currency subitem rollups, tiered commissions, or business-day SLAs — into <strong>AST-verified monday.com formulas &amp; live 10-item board previews</strong> with <strong>zero monday AI credits consumed</strong>. Inspect every Before → After cell update safely before activating &lt;5ms webhooks.</p>
       <div class="kpi-grid" aria-label="Live board runtime telemetry">
         <div class="kpi-card">
           <div class="kpi-label">Connected Board Schema</div>
@@ -232,6 +257,14 @@ export function renderStudioPage(opts: {
           <div class="studio-grid">
             <div class="card">
               <h2 id="compile-form-heading">Step 1: Compile &amp; Dry-Run Verify Your Plain-English Formula</h2>
+              <div class="preset-launcher" aria-labelledby="preset-launcher-label">
+                <div id="preset-launcher-label" class="preset-launcher-heading">
+                  1-Click Live Formula Presets <span class="muted">(populates input &amp; verifies 10-item board preview immediately — 0 monday AI credits)</span>
+                </div>
+                <div class="preset-grid">
+                  ${presetsHtml}
+                </div>
+              </div>
               <form id="compile-form" method="POST" action="/api/v1/compile" aria-labelledby="compile-form-heading" novalidate>
                 <input type="hidden" id="board-id-input" name="boardId" value="${escapeHtml(opts.boardId)}">
                 <div class="form-group">
@@ -241,10 +274,12 @@ export function renderStudioPage(opts: {
                     id="formula-prompt"
                     name="prompt"
                     required
-                    minlength="10"
-                    aria-describedby="formula-prompt-hint formula-prompt-error"
+                    minlength="4"
+                    placeholder="Describe which monday.com columns to compute and update — or click any 1-click preset above to populate and verify immediately..."
+                    aria-describedby="formula-prompt-hint formula-prompt-guidance formula-prompt-error"
                   >${escapeHtml(defaultPrompt)}</textarea>
-                  <span id="formula-prompt-error" class="field-error" hidden>Enter at least 10 characters describing which columns to calculate and update so ClearCast can verify types against your board schema.</span>
+                  <div id="formula-prompt-guidance" class="field-guidance field-guidance--ok" aria-live="polite"></div>
+                  <span id="formula-prompt-error" class="field-error" hidden>Enter at least 4 characters describing which monday.com columns to calculate, or click one of the 3 presets above to populate &amp; verify immediately.</span>
                 </div>
                 <div class="btn-row">
                   <button type="submit" id="compile-submit-btn" class="btn btn-primary">
@@ -264,9 +299,11 @@ export function renderStudioPage(opts: {
                     type="text"
                     id="steering-prompt"
                     name="steeringPrompt"
+                    minlength="4"
                     value="Lower the At Risk threshold to 75% and convert EUR at 1.12"
-                    aria-describedby="steering-prompt-hint"
+                    aria-describedby="steering-prompt-hint steering-prompt-error"
                   >
+                  <span id="steering-prompt-error" class="field-error" hidden>Enter at least 4 characters (for example: “Use 75% threshold”), or click a preset above.</span>
                 </div>
                 <div class="btn-row">
                   <button type="submit" id="steering-submit-btn" class="btn btn-secondary">
@@ -304,6 +341,9 @@ export function renderStudioPage(opts: {
           <section class="card" style="margin-block-start: 1.5rem;" aria-labelledby="dryrun-heading">
             <h2 id="dryrun-heading">Step 2: 10-Item Deterministic Before → After Column Diff &amp; Edge-Case Warnings</h2>
             <div id="dryrun-warnings"></div>
+            <div id="post-compile-pro-container" hidden>
+              ${renderPostCompileProCardHtml(buildPostCompileProCardModel())}
+            </div>
             <div id="dryrun-empty" class="banner banner-info">
               <strong>No Dry-Run Diff Generated Yet:</strong> Click <em>Compile Formula &amp; Run 10-Item Dry-Run Diff</em> above (or choose one of the 12 verified monday.com recipes in Tab 2) to inspect exact Before → After cell values, zero-division guards, and multi-currency conversions across 10 items before activating your rule.
             </div>
@@ -383,27 +423,42 @@ export function renderStudioPage(opts: {
   ${renderFooter()}
 
   <script type="module">
+    const CLEARCAST_UI_CONFIG = ${JSON.stringify({
+      minPromptLength: MIN_PROMPT_LENGTH,
+      beaconUrl: OPS_BEACON_URL,
+      appSlug: CLEARCAST_APP_SLUG,
+      pricingPath: CLEARCAST_PRO_PRICING_PATH,
+      guidanceTemplates: PROMPT_GUIDANCE_TEMPLATES,
+      presets: FORMULA_PRESETS.map((p) => ({ id: p.id, label: p.label, prompt: p.prompt }))
+    }).replace(/</g, "\\u003c")};
+
     const boardIdInput = document.getElementById("board-id-input");
     const statusRegion = document.getElementById("live-status-region");
     const promptField = document.getElementById("formula-prompt");
+    const promptGuidance = document.getElementById("formula-prompt-guidance");
     const promptError = document.getElementById("formula-prompt-error");
     const compileForm = document.getElementById("compile-form");
     const compileBtn = document.getElementById("compile-submit-btn");
     const steeringForm = document.getElementById("steering-form");
     const steeringField = document.getElementById("steering-prompt");
+    const steeringError = document.getElementById("steering-prompt-error");
     const steeringBtn = document.getElementById("steering-submit-btn");
     const activateBtn = document.getElementById("activate-recipe-btn");
     const astPreview = document.getElementById("ast-json-preview");
     const dryrunEmpty = document.getElementById("dryrun-empty");
     const dryrunWarnings = document.getElementById("dryrun-warnings");
+    const postCompileProContainer = document.getElementById("post-compile-pro-container");
+    const proCardSummaryEl = document.getElementById("pro-card-summary");
     const dryrunTableContainer = document.getElementById("dryrun-table-container");
     const dryrunTbody = document.getElementById("dryrun-tbody");
     const simulateWebhookBtn = document.getElementById("simulate-webhook-btn");
     const simulateDriftBtn = document.getElementById("simulate-drift-btn");
+    const presetButtons = Array.from(document.querySelectorAll(".js-run-preset"));
 
     let currentCompiledAst = null;
     let currentPromptText = promptField.value;
     let promptTouched = false;
+    const sentUpgradeContexts = new Set();
 
     function showStatusBanner(kind, title, detail) {
       statusRegion.replaceChildren();
@@ -469,12 +524,57 @@ export function renderStudioPage(opts: {
       panels[idx].addEventListener("beforematch", () => selectTab(tab, false));
     });
 
-    // Modern Web Guidance: Validate on blur, clear errors on input, IME-safe Cmd/Ctrl+Enter
+    // Modern Web Guidance: Validate at <4 chars, show live guidance, IME-safe Cmd/Ctrl+Enter
+    function updatePromptGuidance(forceError = false) {
+      const len = promptField.value.trim().length;
+      const minLen = CLEARCAST_UI_CONFIG.minPromptLength;
+      const tpl = CLEARCAST_UI_CONFIG.guidanceTemplates;
+      const isTooShort = len < minLen;
+      if (isTooShort) {
+        const remaining = minLen - len;
+        promptGuidance.className = "field-guidance field-guidance--warn";
+        promptGuidance.textContent =
+          len === 0
+            ? tpl.empty.replace("{min}", String(minLen))
+            : tpl.short
+                .replace("{len}", String(len))
+                .replace("{min}", String(minLen))
+                .replace("{rem}", String(remaining));
+        if (forceError || promptTouched) {
+          promptField.setAttribute("aria-invalid", "true");
+          promptError.hidden = false;
+        }
+      } else {
+        promptGuidance.className = "field-guidance field-guidance--ok";
+        promptGuidance.textContent = tpl.ready.replace("{len}", String(len));
+        promptField.setAttribute("aria-invalid", "false");
+        promptError.hidden = true;
+      }
+      return !isTooShort;
+    }
+
     function validatePromptField() {
-      const valid = promptField.value.trim().length >= 10;
-      promptField.setAttribute("aria-invalid", valid ? "false" : "true");
-      promptError.hidden = valid;
+      return updatePromptGuidance(true);
+    }
+
+    function validateSteeringField(forceError = false) {
+      const len = steeringField.value.trim().length;
+      const valid = len >= CLEARCAST_UI_CONFIG.minPromptLength;
+      if (!valid && forceError) {
+        steeringField.setAttribute("aria-invalid", "true");
+        if (steeringError) steeringError.hidden = false;
+      } else if (valid) {
+        steeringField.setAttribute("aria-invalid", "false");
+        if (steeringError) steeringError.hidden = true;
+      }
       return valid;
+    }
+
+    function syncActivePresetState(activeId) {
+      presetButtons.forEach((btn) => {
+        const isMatch = activeId && btn.getAttribute("data-preset-id") === activeId;
+        btn.setAttribute("aria-pressed", isMatch ? "true" : "false");
+      });
     }
 
     promptField.addEventListener("blur", () => {
@@ -483,11 +583,17 @@ export function renderStudioPage(opts: {
     });
 
     promptField.addEventListener("input", () => {
-      if (promptTouched && promptField.value.trim().length >= 10) {
-        promptField.setAttribute("aria-invalid", "false");
-        promptError.hidden = true;
-      }
+      const trimmed = promptField.value.trim();
+      const matched = CLEARCAST_UI_CONFIG.presets.find((p) => p.prompt === trimmed);
+      syncActivePresetState(matched ? matched.id : null);
+      updatePromptGuidance(false);
     });
+
+    steeringField.addEventListener("input", () => {
+      validateSteeringField(false);
+    });
+
+    updatePromptGuidance(false);
 
     promptField.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
@@ -570,9 +676,74 @@ export function renderStudioPage(opts: {
 
       dryrunEmpty.hidden = renderedRows > 0;
       dryrunTableContainer.hidden = renderedRows === 0;
+
+      if (postCompileProContainer) {
+        if (proCardSummaryEl && data.proUpgrade && data.proUpgrade.summary) {
+          proCardSummaryEl.textContent = data.proUpgrade.summary;
+        }
+        sentUpgradeContexts.clear();
+        postCompileProContainer.hidden = false;
+      }
     }
 
-    async function runCompile(promptText, previousAst) {
+    function emitUpgradeClickBeacon(contextName) {
+      const payload = JSON.stringify({
+        app: CLEARCAST_UI_CONFIG.appSlug,
+        kind: "funnel",
+        stage: "upgrade_click",
+        route: window.location.pathname || "/",
+        context: contextName || "post-compile-result",
+        referrer: document.referrer || ""
+      });
+      try {
+        if (navigator.sendBeacon) {
+          const sent = navigator.sendBeacon(
+            CLEARCAST_UI_CONFIG.beaconUrl,
+            new Blob([payload], { type: "application/json" })
+          );
+          if (sent) return;
+        }
+      } catch {
+        // Fall through to keepalive fetch
+      }
+      try {
+        fetch(CLEARCAST_UI_CONFIG.beaconUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payload,
+          keepalive: true
+        }).catch(() => {});
+      } catch {
+        // Ignore telemetry error
+      }
+    }
+
+    function handleUpgradeCtaInteraction(event, ctaEl) {
+      event.stopPropagation();
+      if (typeof event.stopImmediatePropagation === "function") {
+        event.stopImmediatePropagation();
+      }
+      const contextName = ctaEl.getAttribute("data-upgrade-cta") || "post-compile-result";
+      if (sentUpgradeContexts.has(contextName)) return;
+      sentUpgradeContexts.add(contextName);
+      emitUpgradeClickBeacon(contextName);
+    }
+
+    document.querySelectorAll("[data-upgrade-cta]").forEach((ctaEl) => {
+      ctaEl.addEventListener("click", (event) => handleUpgradeCtaInteraction(event, ctaEl));
+      ctaEl.addEventListener("auxclick", (event) => {
+        if (event.button === 1) {
+          handleUpgradeCtaInteraction(event, ctaEl);
+        }
+      });
+    });
+
+    async function runCompile(promptText, previousAst, options = {}) {
+      if (promptText.trim().length < CLEARCAST_UI_CONFIG.minPromptLength) {
+        promptTouched = true;
+        validatePromptField();
+        return;
+      }
       compileBtn.disabled = true;
       steeringBtn.disabled = true;
       try {
@@ -582,7 +753,9 @@ export function renderStudioPage(opts: {
           body: JSON.stringify({
             boardId: boardIdInput.value,
             prompt: promptText,
-            previousAst: previousAst || undefined
+            previousAst: previousAst || undefined,
+            runMode: options.runMode || "real",
+            presetId: options.presetId || undefined
           })
         });
         const data = await res.json();
@@ -636,25 +809,47 @@ export function renderStudioPage(opts: {
         promptField.focus();
         return;
       }
-      await runCompile(promptField.value.trim(), null);
+      await runCompile(promptField.value.trim(), null, { runMode: "real" });
     });
 
     steeringForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const steerText = steeringField.value.trim();
-      if (!steerText) {
+      if (!validateSteeringField(true)) {
         steeringField.focus();
         return;
       }
-      await runCompile(steerText, currentCompiledAst);
+      await runCompile(steerText, currentCompiledAst, { runMode: "real" });
+    });
+
+    presetButtons.forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const presetId = btn.getAttribute("data-preset-id") || "";
+        const presetPrompt = btn.getAttribute("data-prompt") || "";
+        promptField.value = presetPrompt;
+        promptTouched = false;
+        syncActivePresetState(presetId);
+        updatePromptGuidance(false);
+        await runCompile(presetPrompt, null, {
+          runMode: "sample",
+          presetId
+        });
+      });
     });
 
     document.querySelectorAll(".js-load-template").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        const tplId = btn.getAttribute("data-template-id") || "template";
         const tplPrompt = btn.getAttribute("data-prompt") || "";
         promptField.value = tplPrompt;
+        promptTouched = false;
+        syncActivePresetState(null);
+        updatePromptGuidance(false);
         selectTab(document.getElementById("tab-compiler"), false);
-        await runCompile(tplPrompt, null);
+        await runCompile(tplPrompt, null, {
+          runMode: "sample",
+          presetId: tplId
+        });
       });
     });
 
