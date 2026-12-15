@@ -141,6 +141,15 @@ const router = {
         return htmlResponse(renderSupportPage(), true);
       }
 
+      if (request.method === "GET" && env.INDEXNOW_KEY && pathname === `/${env.INDEXNOW_KEY}.txt`) {
+        return new Response(env.INDEXNOW_KEY, {
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "X-Content-Type-Options": "nosniff"
+          }
+        });
+      }
+
       if (request.method === "GET" && pathname === "/robots.txt") {
         return new Response(buildRobotsTxt(), {
           status: 200,

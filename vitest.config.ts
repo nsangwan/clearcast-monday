@@ -15,6 +15,7 @@ export default defineConfig({
           }
         },
         bindings: {
+          INDEXNOW_KEY: "0123456789abcdef0123456789abcdef",
           APP_NAME: "ClearCast for monday.com",
           APP_VERSION: "1.0.0",
           AI_MODEL: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",

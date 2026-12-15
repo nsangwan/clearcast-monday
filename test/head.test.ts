@@ -12,6 +12,20 @@ async function fetchRoute(path: string, method: string) {
 }
 
 describe("HEAD requests", () => {
+  it("serves the exact IndexNow key on GET and matching headers on HEAD", async () => {
+    expect(env.INDEXNOW_KEY).toMatch(/^[a-f0-9]{32}$/);
+    const path = `/${env.INDEXNOW_KEY}.txt`;
+    const get = await fetchRoute(path, "GET");
+    const head = await fetchRoute(path, "HEAD");
+
+    expect(get.status).toBe(200);
+    expect(get.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(await get.text()).toBe(env.INDEXNOW_KEY);
+    expect(head.status).toBe(200);
+    expect(Object.fromEntries(head.headers)).toEqual(Object.fromEntries(get.headers));
+    expect(head.body).toBeNull();
+  });
+
   it.each([
     "/", "/board-view", "/pricing", "/monday-pricing", "/demo-video", "/how-to-use",
     "/privacy", "/terms", "/support", "/robots.txt", "/sitemap.xml", "/llms.txt",

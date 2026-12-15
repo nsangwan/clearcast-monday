@@ -316,7 +316,15 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     const sitemapRes = await exports.default.fetch("https://clearcast-monday.example.com/sitemap.xml");
     expect(sitemapRes.status).toBe(200);
     expect(sitemapRes.headers.get("Content-Type")).toContain("application/xml");
-    expect(await sitemapRes.text()).toContain("https://clearcast.pistacks.com/demo-video");
+    const sitemap = await sitemapRes.text();
+    expect(sitemap).not.toContain("preps.in");
+    const locations = Array.from(sitemap.matchAll(/<loc>([^<]+)<\/loc>/g), ([, url = ""]) => url);
+    expect(locations).toHaveLength(9);
+    expect(new Set(locations).size).toBe(9);
+    expect(locations).toContain("https://clearcast.pistacks.com/demo-video");
+    for (const location of locations) {
+      expect(new URL(location).origin).toBe("https://clearcast.pistacks.com");
+    }
 
     const robotsRes = await exports.default.fetch("https://clearcast-monday.example.com/robots.txt");
     expect(robotsRes.status).toBe(200);
