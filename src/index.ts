@@ -82,7 +82,7 @@ async function parseJsonOrFormBody(
   return (await request.json()) as Record<string, unknown>;
 }
 
-export default {
+const router = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
@@ -638,5 +638,18 @@ export default {
         500
       );
     }
+  }
+} satisfies ExportedHandler<Env>;
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const isHead = request.method === "HEAD";
+    const routedRequest = isHead ? new Request(request, { method: "GET" }) : request;
+    const response = await router.fetch(routedRequest, env, ctx);
+
+    if (routedRequest.method === "GET" && response.ok) {
+      response.headers.set("Allow", "GET, HEAD");
+    }
+    return isHead ? new Response(null, response) : response;
   }
 } satisfies ExportedHandler<Env>;
