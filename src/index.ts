@@ -25,6 +25,12 @@ import {
   buildPostCompileProCardModel,
   resolveCompileTelemetryStage
 } from "./ui/conversion";
+import {
+  handleConfigGet,
+  handleIntentPost,
+  handleLeadPost,
+  resolveCheckoutConfig
+} from "./conversion";
 import { renderStudioPage } from "./ui/studio-page";
 import { OPS_APP, emitOps, sanitizeOpsMessage } from "./opsTelemetry";
 
@@ -93,11 +99,13 @@ const router = {
         const boardId = sanitizeBoardId(url.searchParams.get("boardId"));
         const stub = env.FORMULA_BOARD_DO.getByName(boardId);
         const snapshot = await stub.getBoardSnapshot(boardId);
+        const checkoutConfig = resolveCheckoutConfig(env);
         return htmlResponse(
           renderStudioPage({
             mode: "landing",
             boardId,
-            schema: snapshot.schema
+            schema: snapshot.schema,
+            checkoutConfig
           }),
           false
         );
@@ -206,6 +214,18 @@ const router = {
           count: VERIFIED_RECIPE_TEMPLATES.length,
           templates: VERIFIED_RECIPE_TEMPLATES
         });
+      }
+
+      if (request.method === "GET" && pathname === "/api/v1/config") {
+        return handleConfigGet(env);
+      }
+
+      if (pathname === "/api/v1/intent") {
+        return handleIntentPost(request, env, ctx);
+      }
+
+      if (pathname === "/api/v1/lead") {
+        return handleLeadPost(request, env, ctx);
       }
 
       // Board Snapshot API: GET /api/v1/boards/:boardId
@@ -612,7 +632,10 @@ const router = {
             "GET /support",
             "GET /monday-app-manifest.json",
             "GET /api/health",
+            "GET /api/v1/config",
             "GET /api/v1/templates",
+            "POST /api/v1/intent",
+            "POST /api/v1/lead",
             "POST /api/v1/compile",
             "POST /api/v1/recipes",
             "POST /api/webhooks/monday"

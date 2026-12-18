@@ -182,10 +182,77 @@ export function buildPostCompileProCardModel(args?: {
   };
 }
 
-export function renderPostCompileProCardHtml(model: PostCompileProCardModel): string {
+export function renderPostCompileProCardHtml(
+  model: PostCompileProCardModel,
+  options?: {
+    standalone?: boolean;
+    polarCheckoutUrl?: string | null;
+  }
+): string {
   const deliverablesHtml = model.deliverables
     .map((item) => `<li>${escapeHtml(item)}</li>`)
     .join("");
+
+  if (options?.standalone) {
+    const polarUrl = options.polarCheckoutUrl ?? null;
+    const polarCtaHtml = polarUrl
+      ? `<a
+      id="post-compile-polar-cta"
+      class="btn btn-primary pro-upgrade-cta"
+      href="${escapeHtml(polarUrl)}"
+      target="_blank"
+      rel="noopener noreferrer"
+      data-intent-source="post-compile-polar"
+      data-intent-tier="pro"
+    >Upgrade to ClearCast Pro ($39/mo via Polar)</a>`
+      : `<a
+      id="post-compile-polar-cta"
+      class="btn btn-primary pro-upgrade-cta"
+      href="#"
+      target="_blank"
+      rel="noopener noreferrer"
+      data-intent-source="post-compile-polar"
+      data-intent-tier="pro"
+      hidden
+    >Upgrade to ClearCast Pro ($39/mo via Polar)</a>`;
+
+    const primaryPricingClass = polarUrl ? "btn btn-secondary" : "btn btn-primary pro-upgrade-cta";
+
+    return `<aside class="pro-deliverable-card" id="post-compile-pro-card" data-pro-card="true" aria-labelledby="pro-card-title">
+  <div class="pro-card-header">
+    <div class="pro-card-badges">
+      <span class="pill">${escapeHtml(model.planName)}</span>
+      <span class="pill pill-success">Polar Checkout &amp; Wise B2B Invoice</span>
+    </div>
+    <h3 id="pro-card-title" class="pro-card-title">${escapeHtml(model.headline)}</h3>
+  </div>
+  <p id="pro-card-summary" class="pro-card-summary">${escapeHtml(model.summary)}</p>
+  <ul id="pro-deliverables-list" class="pro-deliverables-list">
+    ${deliverablesHtml}
+  </ul>
+  <div class="pro-card-footer">
+    ${polarCtaHtml}
+    <button
+      type="button"
+      id="btn-open-wise-invoice"
+      class="btn btn-secondary"
+      data-intent-source="wise-invoice-cta"
+      data-intent-tier="pro"
+      aria-haspopup="dialog"
+      aria-controls="wise-invoice-dialog"
+    >Request Wise B2B Invoice (USD / EUR / GBP / CAD)</button>
+    <a
+      id="post-compile-upgrade-cta"
+      class="${primaryPricingClass}"
+      href="${escapeHtml(model.ctaHref)}"
+      data-upgrade-cta="${escapeHtml(model.ctaContext)}"
+      data-intent-source="post-compile-result"
+      data-intent-tier="pro"
+    >${escapeHtml(model.ctaText)}</a>
+    <span class="pro-native-note">Pay via Polar checkout, request a multi-currency Wise B2B invoice (USD / EUR / GBP / CAD), or bill natively inside monday.com Marketplace.</span>
+  </div>
+</aside>`;
+  }
 
   return `<aside class="pro-deliverable-card" id="post-compile-pro-card" data-pro-card="true" aria-labelledby="pro-card-title">
   <div class="pro-card-header">

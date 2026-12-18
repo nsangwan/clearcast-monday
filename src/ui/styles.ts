@@ -342,6 +342,7 @@ select:focus-visible,
 }
 
 input[type="text"],
+input[type="email"],
 textarea,
 select {
   font: inherit;
@@ -795,5 +796,120 @@ tbody th {
 .pro-native-note {
   font-size: 0.81rem;
   color: var(--text-muted);
+}
+`;
+
+export const STANDALONE_CHECKOUT_STYLES = `
+.checkout-success-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem 1.25rem;
+  background: var(--success-bg);
+  border: 1.5px solid rgb(0 133 77 / 0.4);
+  border-inline-start: 5px solid var(--success);
+  border-radius: var(--radius);
+  padding: 1rem 1.2rem;
+  margin-block-end: 1.25rem;
+}
+
+.checkout-success-banner[hidden] {
+  display: none;
+}
+
+.checkout-success-banner h2 {
+  margin: 0 0 0.3rem;
+  font-size: 1.02rem;
+  color: var(--success);
+}
+
+.checkout-success-banner p {
+  margin: 0;
+  font-size: 0.91rem;
+  color: var(--text);
+  max-inline-size: 74ch;
+}
+
+.btn-compact {
+  min-block-size: 40px;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.85rem;
+}
+
+.standalone-upgrade-card {
+  margin-block-start: 1.5rem;
+  border-inline-start: 4px solid var(--accent);
+}
+
+.standalone-upgrade-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-block-start: 0.85rem;
+}
+
+.wise-dialog {
+  width: min(560px, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.4rem 1.5rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 20px 50px rgb(24 27 52 / 0.22);
+}
+
+.wise-dialog::backdrop {
+  background: rgb(24 27 52 / 0.52);
+}
+
+.wise-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: 0.65rem;
+}
+
+.wise-dialog-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.wise-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem;
+}
+
+.wise-form-grid .form-group {
+  margin-block-end: 0.85rem;
+}
+
+.hp-field {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wise-invoice-status {
+  margin-block-start: 0.85rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.wise-invoice-status.is-error {
+  color: var(--danger);
+}
+
+.wise-invoice-status.is-success {
+  color: var(--success);
 }
 `;

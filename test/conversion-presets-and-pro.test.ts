@@ -61,16 +61,20 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
         expect(html).toContain(escapeHtml(deliverable));
       }
 
-      // Deduped upgrade_click beacon wiring & sample run mode
-      expect(html).toContain("https://ops.pistacks.com/v1/beacon");
+      // Deduped upgrade_click wiring & sample run mode
       expect(html).toContain("upgrade_click");
       expect(html).toContain("stopPropagation()");
       expect(html).toContain('runMode: "sample"');
     }
 
-    // Zero external Polar/Stripe checkout links across all rendered HTML pages
-    const routes = [
-      "/",
+    // Standalone `/` routes upgrade_click solely via POST /api/v1/intent (zero double-counting);
+    // embedded `/board-view` keeps its isolated native beacon.
+    expect(landingHtml).toContain("/api/v1/intent");
+    expect(landingHtml).not.toContain("https://ops.pistacks.com/v1/beacon");
+    expect(boardViewHtml).toContain("https://ops.pistacks.com/v1/beacon");
+
+    // Zero external Polar/Stripe checkout links across all monday.com embedded & marketplace HTML pages
+    const mondayIsolatedRoutes = [
       "/board-view",
       "/pricing",
       "/monday-pricing",
@@ -80,7 +84,7 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
       "/terms",
       "/support"
     ];
-    for (const route of routes) {
+    for (const route of mondayIsolatedRoutes) {
       const res = await exports.default.fetch(`https://clearcast-monday.example.com${route}`);
       expect(res.status).toBe(200);
       const html = (await res.text()).toLowerCase();
@@ -89,6 +93,8 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
       expect(html).not.toContain("checkout.stripe");
       expect(html).not.toContain("lemonsqueezy");
       expect(html).not.toContain("paddle.com");
+      expect(html).not.toContain("wise-invoice");
+      expect(html).not.toContain("checkout-success-banner");
     }
   });
 

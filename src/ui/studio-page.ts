@@ -1,5 +1,6 @@
 import { CLEARCAST_BASE_URL, SUPPORT_EMAIL } from "./marketplace";
 import type { BoardSchema } from "../ast/types";
+import type { CheckoutConfigResponse } from "../conversion";
 import { VERIFIED_RECIPE_TEMPLATES } from "../templates/recipes";
 import {
   buildPostCompileProCardModel,
@@ -11,7 +12,7 @@ import {
   PROMPT_GUIDANCE_TEMPLATES,
   renderPostCompileProCardHtml
 } from "./conversion";
-import { CLEARCAST_STYLES, escapeHtml } from "./styles";
+import { CLEARCAST_STYLES, escapeHtml, STANDALONE_CHECKOUT_STYLES } from "./styles";
 
 export function renderNavHeader(activePath: string): string {
   const links = [
@@ -70,8 +71,11 @@ export function renderStudioPage(opts: {
   mode: "landing" | "board_view";
   boardId: string;
   schema: BoardSchema;
+  checkoutConfig?: CheckoutConfigResponse;
 }): string {
   const isBoardView = opts.mode === "board_view";
+  const isStandalone = !isBoardView;
+  const polarProUrl = isStandalone ? (opts.checkoutConfig?.checkout.pro ?? null) : null;
   const pageTitle = isBoardView
     ? "ClearCast Embedded Board View — AI-Compiled Formula & 10-Item Dry-Run Studio"
     : "ClearCast for monday.com — AI-Compiled, Dry-Run-Verified Cross-Board Formula & Rollup Plumber";
@@ -188,6 +192,107 @@ export function renderStudioPage(opts: {
       </div>
     </section>`;
 
+  const checkoutSuccessBannerHtml = isStandalone
+    ? `<section id="checkout-success-banner" class="checkout-success-banner" role="status" aria-live="polite" hidden aria-labelledby="checkout-success-heading">
+      <div>
+        <h2 id="checkout-success-heading">ClearCast Pro checkout complete</h2>
+        <p>
+          Your payment was received. Check your Polar confirmation email for your receipt and workspace activation details, then continue compiling and activating verified formulas on your monday.com boards. Need help linking a board? Email <a href="mailto:nitin@pistacks.com">nitin@pistacks.com</a>.
+        </p>
+      </div>
+      <button type="button" id="btn-dismiss-checkout-banner" class="btn btn-secondary btn-compact">Dismiss notice</button>
+    </section>`
+    : "";
+
+  const standaloneUpgradeSectionHtml = isStandalone
+    ? `<section id="standalone-upgrade-card" class="card standalone-upgrade-card" aria-labelledby="standalone-upgrade-heading">
+      <h2 id="standalone-upgrade-heading">Deploy Verified Formulas Across Your Team Boards</h2>
+      <p class="muted">
+        Move from sandbox dry-runs to unlimited deterministic compilations, self-healing column-rename drift protection, and &lt;5ms zero-token webhooks (0 monday AI credits consumed). Pay directly via Polar checkout, request a multi-currency Wise B2B bank invoice, or bill natively through monday.com Marketplace.
+      </p>
+      <div class="standalone-upgrade-actions">
+        <a
+          id="standalone-polar-cta"
+          class="btn btn-primary"
+          href="${polarProUrl ? escapeHtml(polarProUrl) : "#"}"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-intent-source="standalone-upgrade-card"
+          data-intent-tier="pro"${polarProUrl ? "" : " hidden"}
+        >Upgrade to ClearCast Pro ($39/mo via Polar)</a>
+        <button
+          type="button"
+          id="btn-standalone-wise-invoice"
+          class="btn btn-secondary"
+          data-intent-source="standalone-wise-cta"
+          data-intent-tier="pro"
+          aria-haspopup="dialog"
+          aria-controls="wise-invoice-dialog"
+        >Request Wise B2B Invoice (USD / EUR / GBP / CAD)</button>
+        <a
+          class="btn btn-secondary"
+          href="/pricing"
+          data-intent-source="standalone-pricing-link"
+          data-intent-tier="pro"
+        >Compare Free, Team, Pro &amp; Enterprise Plans</a>
+      </div>
+    </section>
+
+    <dialog id="wise-invoice-dialog" class="wise-dialog" aria-labelledby="wise-dialog-title">
+      <div class="wise-dialog-header">
+        <div>
+          <h2 id="wise-dialog-title">Request a Multi-Currency Wise B2B Invoice</h2>
+          <p class="muted" style="margin: 0.25rem 0 0;">
+            Enter your work billing details and preferred currency. We email a Wise invoice with local bank transfer details (USD, EUR, GBP, or CAD) within 1 business day.
+          </p>
+        </div>
+        <button type="button" id="btn-close-wise-dialog" class="btn btn-secondary btn-compact" aria-label="Close Wise B2B invoice form">Close</button>
+      </div>
+      <form id="wise-invoice-form" novalidate>
+        <div class="hp-field" aria-hidden="true">
+          <label for="wise-website">Website</label>
+          <input type="text" id="wise-website" name="website" tabindex="-1" autocomplete="off">
+        </div>
+        <div class="wise-form-grid">
+          <div class="form-group">
+            <label for="wise-email">Work email for invoice delivery <span aria-hidden="true">*</span></label>
+            <input type="email" id="wise-email" name="email" required maxlength="254" autocomplete="email" placeholder="finance@company.com">
+          </div>
+          <div class="form-group">
+            <label for="wise-company">Company or workspace name <span aria-hidden="true">*</span></label>
+            <input type="text" id="wise-company" name="company" required maxlength="120" autocomplete="organization" placeholder="Acme Operations Ltd">
+          </div>
+          <div class="form-group">
+            <label for="wise-plan">Plan to invoice</label>
+            <select id="wise-plan" name="plan">
+              <option value="pro">ClearCast Pro — $39/mo (up to 50 users)</option>
+              <option value="enterprise">ClearCast Enterprise — $79/mo (unlimited users)</option>
+              <option value="team">ClearCast Team — $19/mo (up to 15 users)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="wise-currency">Invoice currency (Wise B2B)</label>
+            <select id="wise-currency" name="currency">
+              <option value="USD">USD — US Dollar</option>
+              <option value="EUR">EUR — Euro</option>
+              <option value="GBP">GBP — British Pound</option>
+              <option value="CAD">CAD — Canadian Dollar</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="wise-notes">PO number, VAT/tax ID, or billing notes (optional)</label>
+          <textarea id="wise-notes" name="notes" rows="2" maxlength="1000" placeholder="Include annual/monthly preference, PO number, or VAT ID if needed on the invoice."></textarea>
+        </div>
+        <div class="btn-row">
+          <button type="submit" id="btn-submit-wise-invoice" class="btn btn-primary">Send Wise B2B Invoice Request</button>
+          <button type="button" id="btn-cancel-wise-dialog" class="btn btn-secondary">Cancel</button>
+        </div>
+        <div id="wise-invoice-status" class="wise-invoice-status" role="status" aria-live="polite"></div>
+      </form>
+    </dialog>`
+    : "";
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -196,11 +301,12 @@ export function renderStudioPage(opts: {
   <link rel="canonical" href="${CLEARCAST_BASE_URL}${activePath}">
   <title>${escapeHtml(pageTitle)}</title>
   <meta name="description" content="Compile plain-English monday.com subitem rollups, currency conversions, and business-day SLA formulas into verified, zero-token <5ms deterministic column automations.">
-  <style>${CLEARCAST_STYLES}</style>
+  <style>${CLEARCAST_STYLES}${isStandalone ? STANDALONE_CHECKOUT_STYLES : ""}</style>
 </head>
 <body>
   ${renderNavHeader(activePath)}
   <main class="container">
+    ${checkoutSuccessBannerHtml}
     <section class="hero" aria-labelledby="hero-heading">
       <div class="badge-row">
         <span class="pill">${isBoardView ? "Embedded monday.com Board View Context Active" : "Deterministic AST Formula Engine for monday.com RevOps & Finance"}</span>
@@ -345,7 +451,7 @@ export function renderStudioPage(opts: {
             <h2 id="dryrun-heading">Step 2: 10-Item Deterministic Before → After Column Diff &amp; Edge-Case Warnings</h2>
             <div id="dryrun-warnings"></div>
             <div id="post-compile-pro-container" hidden>
-              ${renderPostCompileProCardHtml(buildPostCompileProCardModel())}
+              ${renderPostCompileProCardHtml(buildPostCompileProCardModel(), isStandalone ? { standalone: true, polarCheckoutUrl: polarProUrl } : undefined)}
             </div>
             <div id="dryrun-empty" class="banner banner-info">
               <strong>No Dry-Run Diff Generated Yet:</strong> Click <em>Compile Formula &amp; Run 10-Item Dry-Run Diff</em> above (or choose one of the 12 verified monday.com recipes in Tab 2) to inspect exact Before → After cell values, zero-division guards, and multi-currency conversions across 10 items before activating your rule.
@@ -422,18 +528,29 @@ export function renderStudioPage(opts: {
         </div>
       </div>
     </div>
+    ${standaloneUpgradeSectionHtml}
   </main>
   ${renderFooter()}
 
   <script type="module">
-    const CLEARCAST_UI_CONFIG = ${JSON.stringify({
-      minPromptLength: MIN_PROMPT_LENGTH,
-      beaconUrl: OPS_BEACON_URL,
-      appSlug: CLEARCAST_APP_SLUG,
-      pricingPath: CLEARCAST_PRO_PRICING_PATH,
-      guidanceTemplates: PROMPT_GUIDANCE_TEMPLATES,
-      presets: FORMULA_PRESETS.map((p) => ({ id: p.id, label: p.label, prompt: p.prompt }))
-    }).replace(/</g, "\\u003c")};
+    const CLEARCAST_UI_CONFIG = ${JSON.stringify(
+      isStandalone
+        ? {
+            minPromptLength: MIN_PROMPT_LENGTH,
+            appSlug: CLEARCAST_APP_SLUG,
+            pricingPath: CLEARCAST_PRO_PRICING_PATH,
+            guidanceTemplates: PROMPT_GUIDANCE_TEMPLATES,
+            presets: FORMULA_PRESETS.map((p) => ({ id: p.id, label: p.label, prompt: p.prompt }))
+          }
+        : {
+            minPromptLength: MIN_PROMPT_LENGTH,
+            beaconUrl: OPS_BEACON_URL,
+            appSlug: CLEARCAST_APP_SLUG,
+            pricingPath: CLEARCAST_PRO_PRICING_PATH,
+            guidanceTemplates: PROMPT_GUIDANCE_TEMPLATES,
+            presets: FORMULA_PRESETS.map((p) => ({ id: p.id, label: p.label, prompt: p.prompt }))
+          }
+    ).replace(/</g, "\\u003c")};
 
     const boardIdInput = document.getElementById("board-id-input");
     const statusRegion = document.getElementById("live-status-region");
@@ -689,7 +806,238 @@ export function renderStudioPage(opts: {
       }
     }
 
-    function emitUpgradeClickBeacon(contextName) {
+${
+      isStandalone
+        ? `    function emitUpgradeIntent(sourceName, tierName, currencyCode) {
+      const bodyObj = {
+        action: "upgrade_click",
+        source: sourceName || "post-compile-result",
+        tier: tierName || "pro"
+      };
+      if (currencyCode) bodyObj.currency = currencyCode;
+      try {
+        fetch("/api/v1/intent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyObj),
+          keepalive: true
+        }).catch(() => {});
+      } catch {
+        // Ignore telemetry error
+      }
+    }
+
+    function handleUpgradeCtaInteraction(event, ctaEl) {
+      event.stopPropagation();
+      if (typeof event.stopImmediatePropagation === "function") {
+        event.stopImmediatePropagation();
+      }
+      const sourceName =
+        ctaEl.getAttribute("data-intent-source") ||
+        ctaEl.getAttribute("data-upgrade-cta") ||
+        "post-compile-result";
+      const tierName = ctaEl.getAttribute("data-intent-tier") || "pro";
+      if (sentUpgradeContexts.has(sourceName)) return;
+      sentUpgradeContexts.add(sourceName);
+      emitUpgradeIntent(sourceName, tierName);
+    }
+
+    document.querySelectorAll("[data-upgrade-cta], [data-intent-source]").forEach((ctaEl) => {
+      if (ctaEl.id === "btn-open-wise-invoice" || ctaEl.id === "btn-standalone-wise-invoice") {
+        return;
+      }
+      ctaEl.addEventListener("click", (event) => handleUpgradeCtaInteraction(event, ctaEl));
+      ctaEl.addEventListener("auxclick", (event) => {
+        if (event.button === 1) {
+          handleUpgradeCtaInteraction(event, ctaEl);
+        }
+      });
+    });
+
+    // Standalone ?checkout=success confirmation banner
+    (() => {
+      try {
+        const params = new URLSearchParams(window.location.search || "");
+        if (params.get("checkout") === "success") {
+          const banner = document.getElementById("checkout-success-banner");
+          if (banner) banner.hidden = false;
+        }
+      } catch {
+        // Ignore malformed query string
+      }
+      const dismissCheckoutBtn = document.getElementById("btn-dismiss-checkout-banner");
+      if (dismissCheckoutBtn) {
+        dismissCheckoutBtn.addEventListener("click", () => {
+          const banner = document.getElementById("checkout-success-banner");
+          if (banner) banner.hidden = true;
+        });
+      }
+    })();
+
+    // Hydrate Polar checkout URL from /api/v1/config on standalone workbench
+    function isSafePolarCheckoutUrl(raw) {
+      if (typeof raw !== "string" || !raw.trim()) return false;
+      try {
+        const parsed = new URL(raw.trim());
+        return (
+          parsed.protocol === "https:" &&
+          (parsed.hostname === "buy.polar.sh" || parsed.hostname === "sandbox.polar.sh") &&
+          !parsed.username &&
+          !parsed.password &&
+          !parsed.port &&
+          parsed.pathname.length > 1
+        );
+      } catch {
+        return false;
+      }
+    }
+
+    async function hydrateCheckoutConfig() {
+      try {
+        const res = await fetch("/api/v1/config");
+        if (!res.ok) return;
+        const cfg = await res.json();
+        const proUrl = cfg && cfg.checkout && cfg.checkout.pro;
+        if (isSafePolarCheckoutUrl(proUrl)) {
+          ["post-compile-polar-cta", "standalone-polar-cta"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) {
+              el.setAttribute("href", proUrl);
+              el.hidden = false;
+            }
+          });
+        }
+      } catch {
+        // Non-blocking config fetch
+      }
+    }
+    hydrateCheckoutConfig();
+
+    // Standalone Wise B2B invoice modal
+    const wiseDialog = document.getElementById("wise-invoice-dialog");
+    const wiseForm = document.getElementById("wise-invoice-form");
+    const wiseStatus = document.getElementById("wise-invoice-status");
+    const wiseEmailInput = document.getElementById("wise-email");
+    const wiseCompanyInput = document.getElementById("wise-company");
+    const wisePlanSelect = document.getElementById("wise-plan");
+    const wiseCurrencySelect = document.getElementById("wise-currency");
+    const wiseNotesInput = document.getElementById("wise-notes");
+    const wiseWebsiteInput = document.getElementById("wise-website");
+    const wiseSubmitBtn = document.getElementById("btn-submit-wise-invoice");
+
+    function openWiseDialog(triggerBtn) {
+      if (!wiseDialog) return;
+      const sourceName =
+        (triggerBtn && triggerBtn.getAttribute("data-intent-source")) || "wise-invoice-cta";
+      const tierName = (wisePlanSelect && wisePlanSelect.value) || "pro";
+      const currencyCode = (wiseCurrencySelect && wiseCurrencySelect.value) || "USD";
+      if (!sentUpgradeContexts.has(sourceName)) {
+        sentUpgradeContexts.add(sourceName);
+        emitUpgradeIntent(sourceName, tierName, currencyCode);
+      }
+      if (typeof wiseDialog.showModal === "function") {
+        if (!wiseDialog.open) wiseDialog.showModal();
+      } else {
+        wiseDialog.setAttribute("open", "");
+      }
+      if (wiseEmailInput && typeof wiseEmailInput.focus === "function") {
+        wiseEmailInput.focus();
+      }
+    }
+
+    function closeWiseDialog() {
+      if (!wiseDialog) return;
+      if (typeof wiseDialog.close === "function") {
+        if (wiseDialog.open) wiseDialog.close();
+      } else {
+        wiseDialog.removeAttribute("open");
+      }
+    }
+
+    ["btn-open-wise-invoice", "btn-standalone-wise-invoice"].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          openWiseDialog(btn);
+        });
+      }
+    });
+
+    ["btn-close-wise-dialog", "btn-cancel-wise-dialog"].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.addEventListener("click", () => closeWiseDialog());
+      }
+    });
+
+    if (wiseForm && wiseStatus) {
+      wiseForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const emailVal = (wiseEmailInput ? wiseEmailInput.value : "").trim();
+        const companyVal = (wiseCompanyInput ? wiseCompanyInput.value : "").trim();
+        const planVal = (wisePlanSelect ? wisePlanSelect.value : "pro").trim();
+        const currencyVal = (wiseCurrencySelect ? wiseCurrencySelect.value : "USD").trim();
+        const notesVal = (wiseNotesInput ? wiseNotesInput.value : "").trim();
+        const websiteVal = (wiseWebsiteInput ? wiseWebsiteInput.value : "").trim();
+
+        wiseStatus.classList.remove("is-error", "is-success");
+        wiseStatus.replaceChildren();
+
+        if (!emailVal || !companyVal) {
+          wiseStatus.classList.add("is-error");
+          wiseStatus.textContent = "Enter both your work email and company name to request an invoice.";
+          return;
+        }
+
+        if (wiseSubmitBtn) wiseSubmitBtn.disabled = true;
+        wiseStatus.textContent = "Sending Wise B2B invoice request...";
+        try {
+          const res = await fetch("/api/v1/lead", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: emailVal,
+              company: companyVal,
+              plan: planVal,
+              currency: currencyVal,
+              notes: notesVal || undefined,
+              website: websiteVal,
+              source: "workbench-wise-modal"
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            wiseStatus.classList.add("is-error");
+            const msg = document.createElement("span");
+            msg.textContent =
+              (data && data.error) ||
+              "Could not send your invoice request. Check your details and try again.";
+            wiseStatus.append(msg);
+            if (data && typeof data.mailtoHref === "string" && data.mailtoHref.startsWith("mailto:")) {
+              wiseStatus.append(document.createTextNode(" "));
+              const link = document.createElement("a");
+              link.href = data.mailtoHref;
+              link.textContent = "Open pre-filled email to nitin@pistacks.com";
+              wiseStatus.append(link);
+            }
+            return;
+          }
+          wiseStatus.classList.add("is-success");
+          wiseStatus.textContent =
+            (data && data.nextSteps) ||
+            "Invoice request sent. Watch your inbox for a Wise invoice from nitin@pistacks.com within 1 business day.";
+          wiseForm.reset();
+        } catch {
+          wiseStatus.classList.add("is-error");
+          wiseStatus.textContent =
+            "Network error sending invoice request. Email nitin@pistacks.com directly.";
+        } finally {
+          if (wiseSubmitBtn) wiseSubmitBtn.disabled = false;
+        }
+      });
+    }`
+        : `    function emitUpgradeClickBeacon(contextName) {
       const payload = JSON.stringify({
         app: CLEARCAST_UI_CONFIG.appSlug,
         kind: "funnel",
@@ -739,7 +1087,8 @@ export function renderStudioPage(opts: {
           handleUpgradeCtaInteraction(event, ctaEl);
         }
       });
-    });
+    });`
+    }
 
     async function runCompile(promptText, previousAst, options = {}) {
       if (promptText.trim().length < CLEARCAST_UI_CONFIG.minPromptLength) {
