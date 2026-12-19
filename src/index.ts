@@ -31,6 +31,12 @@ import {
   handleLeadPost,
   resolveCheckoutConfig
 } from "./conversion";
+import {
+  handleMcpGetDiscovery,
+  handleMcpOptions,
+  handleMcpPostJsonRpc,
+  handleMcpServerCardGet
+} from "./mcp";
 import { renderStudioPage } from "./ui/studio-page";
 import { OPS_APP, emitOps, sanitizeOpsMessage } from "./opsTelemetry";
 
@@ -189,6 +195,27 @@ const router = {
             "X-Content-Type-Options": "nosniff"
           }
         });
+      }
+
+      if (pathname === "/.well-known/mcp/server-card.json") {
+        if (request.method === "OPTIONS") {
+          return handleMcpOptions();
+        }
+        if (request.method === "GET") {
+          return handleMcpServerCardGet(env);
+        }
+      }
+
+      if (pathname === "/mcp") {
+        if (request.method === "OPTIONS") {
+          return handleMcpOptions();
+        }
+        if (request.method === "GET") {
+          return handleMcpGetDiscovery(env);
+        }
+        if (request.method === "POST") {
+          return handleMcpPostJsonRpc(request, env, ctx);
+        }
       }
 
       if (request.method === "GET" && pathname === "/monday-app-manifest.json") {
@@ -631,6 +658,9 @@ const router = {
             "GET /terms",
             "GET /support",
             "GET /monday-app-manifest.json",
+            "GET /.well-known/mcp/server-card.json",
+            "GET /llms.txt",
+            "POST /mcp",
             "GET /api/health",
             "GET /api/v1/config",
             "GET /api/v1/templates",

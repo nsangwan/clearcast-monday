@@ -274,6 +274,18 @@ export function buildLlmsTxt(): string {
 - **Terms of Service:** ${CLEARCAST_BASE_URL}/terms
 - **Support Contact:** ${SUPPORT_EMAIL}
 
+## MCP Discovery & Stateless Streamable HTTP Endpoint
+- **MCP Server Card:** ${CLEARCAST_BASE_URL}/.well-known/mcp/server-card.json (GET/HEAD, HTTP 200, JSON)
+- **MCP Streamable HTTP Endpoint:** ${CLEARCAST_BASE_URL}/mcp (POST JSON-RPC 2.0: \`initialize\`, \`notifications/initialized\`, \`ping\`, \`tools/list\`, \`tools/call\`)
+- **MCP Tools (Deterministic, Zero Auth):**
+  - \`compile_monday_formula\`: Compiles a plain-English monday.com formula/rollup rule into a statically verified zero-eval \`ClearCastRecipeAst\` and runs a 10-item deterministic Before -> After dry-run diff with monday.com GraphQL \`change_multiple_column_values\` previews.
+  - \`list_formula_templates\`: Lists verified monday.com formula & rollup templates (filterable by category or keyword) plus the default sandbox board schema.
+
+## Standalone Direct Checkout & Wise B2B Invoicing
+- **ClearCast Pro ($19/mo) Instant Card Checkout (Polar):** https://buy.polar.sh/polar_cl_5mDPNkywMomK3lsPUqN21RVQ5ebULhx8WhkTk19vQOD
+- **ClearCast Enterprise ($79/mo) Instant Card Checkout (Polar):** https://buy.polar.sh/polar_cl_PzYfmLRFPnxEtzZ1aFanGx9mJZ1qOENHiWMqr4LwNaU
+- **Wise B2B Invoice (USD, EUR, GBP, CAD):** ${CLEARCAST_BASE_URL}/?upgrade=wise (API intake: \`POST ${CLEARCAST_BASE_URL}/api/v1/lead\`)
+
 ## Architecture & Security Highlights
 - **Cloudflare Workers AI Compiler + 3-Turn Static Verifier:** Uses \`@cf/meta/llama-3.3-70b-instruct-fp8-fast\` strictly at authoring/drift-remap time (0 monday.com AI credits consumed) and verifies every column ID, output type, status label, and mandatory \`onDivideByZero\` fallback across a 10-item Before -> After diff table.
 - **Zero-Token Live Webhooks & Self-Healing Drift:** Active recipes execute pure TypeScript inside isolated per-board SQLite Durable Objects (\`FormulaBoardDO\`) in <5ms with 0 LLM calls and automatic \`drift_paused\` safety locking if columns are renamed.

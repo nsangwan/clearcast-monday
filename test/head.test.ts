@@ -29,6 +29,7 @@ describe("HEAD requests", () => {
   it.each([
     "/", "/board-view", "/pricing", "/monday-pricing", "/demo-video", "/how-to-use",
     "/privacy", "/terms", "/support", "/robots.txt", "/sitemap.xml", "/llms.txt",
+    "/.well-known/mcp/server-card.json", "/mcp",
     "/monday-app-manifest.json", "/api/health", "/api/v1/templates", "/api/v1/boards/head-test"
   ])("matches GET headers and omits the body for %s", async (path) => {
     const get = await fetchRoute(path, "GET");

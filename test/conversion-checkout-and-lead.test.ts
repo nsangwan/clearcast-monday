@@ -76,11 +76,37 @@ describe("GET /api/v1/config & Polar URL validation", () => {
     expect(validatePolarCheckoutUrl(undefined)).toBeNull();
   });
 
-  it("returns null checkout URLs cleanly when unprovisioned and lists Wise currencies", async () => {
+  it("returns configured live Polar checkout URLs from wrangler vars and lists Wise currencies", async () => {
     const ctx = createExecutionContext();
     const res = await worker.fetch(
       new Request("https://clearcast.pistacks.com/api/v1/config"),
       env,
+      ctx
+    );
+    await waitOnExecutionContext(ctx);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.json()).toEqual({
+      checkout: {
+        pro: "https://buy.polar.sh/polar_cl_5mDPNkywMomK3lsPUqN21RVQ5ebULhx8WhkTk19vQOD",
+        enterprise: "https://buy.polar.sh/polar_cl_PzYfmLRFPnxEtzZ1aFanGx9mJZ1qOENHiWMqr4LwNaU"
+      },
+      currencies: [...BILLING_CURRENCIES]
+    });
+  });
+
+  it("returns null checkout URLs cleanly when unprovisioned and lists Wise currencies", async () => {
+    const unprovisionedEnv = makeEnv({
+      POLAR_CHECKOUT_PRO_URL: undefined,
+      POLAR_CHECKOUT_ENTERPRISE_URL: undefined,
+      POLAR_CHECKOUT_URL: undefined,
+      POLAR_CHECKOUT_BUSINESS_URL: undefined
+    });
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(
+      new Request("https://clearcast.pistacks.com/api/v1/config"),
+      unprovisionedEnv as unknown as Env,
       ctx
     );
     await waitOnExecutionContext(ctx);
@@ -118,10 +144,12 @@ describe("GET /api/v1/config & Polar URL validation", () => {
       currencies: ["USD", "EUR", "GBP", "CAD"]
     });
 
-    // Also verifies sandbox.polar.sh support
+    // Also verifies sandbox.polar.sh support and fallback env var names
     expect(
       resolveCheckoutConfig(
         makeEnv({
+          POLAR_CHECKOUT_PRO_URL: undefined,
+          POLAR_CHECKOUT_ENTERPRISE_URL: undefined,
           POLAR_CHECKOUT_URL: "https://sandbox.polar.sh/polar_cl_test",
           POLAR_CHECKOUT_BUSINESS_URL: "https://sandbox.polar.sh/polar_cl_ent"
         })
