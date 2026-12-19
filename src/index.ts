@@ -709,7 +709,7 @@ export default {
     const routedRequest = isHead ? new Request(request, { method: "GET" }) : request;
     const response = await router.fetch(routedRequest, env, ctx);
 
-    if (routedRequest.method === "GET" && response.ok) {
+    if (routedRequest.method === "GET" && response.ok && !response.headers.has("Allow")) {
       response.headers.set("Allow", "GET, HEAD");
     }
     return isHead ? new Response(null, response) : response;

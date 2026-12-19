@@ -441,4 +441,369 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
     expect(rpcCat.error.data.repairHint.rule).toBe("MCP_INVALID_CATEGORY");
     expect(rpcCat.error.data.upgrade.pro.checkoutUrl).toBe(DEFAULT_POLAR_PRO_CHECKOUT_URL);
   });
+
+  it("compiles and dry-runs against valid custom schema and items including subitems", async () => {
+    const res = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 30,
+          method: "tools/call",
+          params: {
+            name: "compile_monday_formula",
+            arguments: {
+              prompt:
+                "Multiply Deal Value by Win Probability to compute Weighted Forecast and set Forecast Tier to Commit above $50,000.",
+              schema: {
+                boardId: "custom-sales-1",
+                boardName: "Custom Sales Board",
+                columns: [
+                  { id: "deal_value", title: "Deal Value", type: "numbers" },
+                  { id: "win_probability", title: "Win Probability", type: "numbers" },
+                  { id: "weighted_forecast", title: "Weighted Forecast", type: "numbers" },
+                  {
+                    id: "forecast_tier",
+                    title: "Forecast Tier",
+                    type: "status",
+                    labels: ["Commit", "Upside", "Pipeline"]
+                  }
+                ],
+                subitemColumns: [
+                  { id: "sub_cost", title: "Sub Cost", type: "numbers" }
+                ],
+                connectedBoardColumns: []
+              },
+              items: [
+                {
+                  id: "deal-1",
+                  name: "Enterprise Expansion",
+                  values: {
+                    deal_value: 100000,
+                    win_probability: 80,
+                    weighted_forecast: 0,
+                    forecast_tier: "Pipeline"
+                  },
+                  subitems: [{ id: "sub-1", values: { sub_cost: 1200 } }]
+                }
+              ],
+              maxItems: 1
+            }
+          }
+        })
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const rpc = (await res.json()) as {
+      result: {
+        isError: boolean;
+        structuredContent: {
+          ok: boolean;
+          boardId: string;
+          dryRun: { itemsEvaluated: number; itemsChanged: number };
+        };
+      };
+    };
+    expect(rpc.result.isError).toBe(false);
+    expect(rpc.result.structuredContent.ok).toBe(true);
+    expect(rpc.result.structuredContent.boardId).toBe("custom-sales-1");
+    expect(rpc.result.structuredContent.dryRun.itemsEvaluated).toBe(1);
+    expect(rpc.result.structuredContent.dryRun.itemsChanged).toBe(1);
+  });
+
+  it("rejects malformed schema column elements and malformed item subitems/connectedItems with -32602 and repairHint", async () => {
+    // Malformed column type
+    const badColType = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 31,
+          method: "tools/call",
+          params: {
+            name: "compile_monday_formula",
+            arguments: {
+              prompt: "Multiply Deal Value by Win Probability into Weighted Forecast.",
+              schema: {
+                columns: [{ id: "deal_value", title: "Deal Value", type: "not_a_real_type" }]
+              }
+            }
+          }
+        })
+      })
+    );
+    const badColJson = (await badColType.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(badColJson.error.code).toBe(-32602);
+    expect(badColJson.error.data.repairHint.rule).toBe("MCP_INVALID_SCHEMA");
+
+    // Malformed labels (non-string entry)
+    const badLabels = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 32,
+          method: "tools/call",
+          params: {
+            name: "compile_monday_formula",
+            arguments: {
+              prompt: "Multiply Deal Value by Win Probability into Weighted Forecast.",
+              schema: {
+                columns: [{ id: "status", title: "Status", type: "status", labels: [123] }]
+              }
+            }
+          }
+        })
+      })
+    );
+    const badLabelsJson = (await badLabels.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(badLabelsJson.error.code).toBe(-32602);
+    expect(badLabelsJson.error.data.repairHint.rule).toBe("MCP_INVALID_SCHEMA");
+
+    // Malformed item.subitems (missing values object)
+    const badSubitems = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 33,
+          method: "tools/call",
+          params: {
+            name: "compile_monday_formula",
+            arguments: {
+              prompt: "Multiply Deal Value by Win Probability into Weighted Forecast.",
+              items: [
+                {
+                  id: "item-1",
+                  name: "Row 1",
+                  values: { deal_value: 100 },
+                  subitems: [{ id: "sub-1", values: "not-an-object" }]
+                }
+              ]
+            }
+          }
+        })
+      })
+    );
+    const badSubJson = (await badSubitems.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(badSubJson.error.code).toBe(-32602);
+    expect(badSubJson.error.data.repairHint.rule).toBe("MCP_INVALID_ITEMS");
+
+    // Malformed item.connectedItems (not an array)
+    const badConn = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 34,
+          method: "tools/call",
+          params: {
+            name: "compile_monday_formula",
+            arguments: {
+              prompt: "Multiply Deal Value by Win Probability into Weighted Forecast.",
+              items: [
+                {
+                  id: "item-1",
+                  name: "Row 1",
+                  values: { deal_value: 100 },
+                  connectedItems: "bad-shape"
+                }
+              ]
+            }
+          }
+        })
+      })
+    );
+    const badConnJson = (await badConn.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(badConnJson.error.code).toBe(-32602);
+    expect(badConnJson.error.data.repairHint.rule).toBe("MCP_INVALID_ITEMS");
+  });
+
+  it("rejects out-of-range maxItems, oversized body (>128 KiB), oversized schema/items/search, and unknown tool/method (-32601)", async () => {
+    // Out-of-range maxItems
+    for (const badMax of [0, 11, 2.5]) {
+      const res = await dispatch(
+        new Request("https://clearcast.pistacks.com/mcp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 40,
+            method: "tools/call",
+            params: {
+              name: "compile_monday_formula",
+              arguments: {
+                prompt: "Multiply Deal Value by Win Probability into Weighted Forecast.",
+                maxItems: badMax
+              }
+            }
+          })
+        })
+      );
+      const rpc = (await res.json()) as {
+        error: { code: number; data: { repairHint: { rule: string } } };
+      };
+      expect(rpc.error.code).toBe(-32602);
+      expect(rpc.error.data.repairHint.rule).toBe("MCP_INVALID_MAX_ITEMS");
+    }
+
+    // Oversized body (>128 KiB) -> HTTP 413 JSON-RPC -32600 with CORS
+    const oversizedBody = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 41,
+      method: "tools/call",
+      params: {
+        name: "compile_monday_formula",
+        arguments: { prompt: "a".repeat(140 * 1024) }
+      }
+    });
+    const res413 = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: oversizedBody
+      })
+    );
+    expect(res413.status).toBe(413);
+    expect(res413.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const rpc413 = (await res413.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(rpc413.error.code).toBe(-32600);
+    expect(rpc413.error.data.repairHint.rule).toBe("MCP_BODY_TOO_LARGE");
+
+    // Oversized schema.columns (>100)
+    const tooManyCols = Array.from({ length: 101 }, (_, i) => ({
+      id: `col_${i}`,
+      title: `Col ${i}`,
+      type: "numbers"
+    }));
+    const resCols = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 42,
+          method: "tools/call",
+          params: {
+            name: "compile_monday_formula",
+            arguments: {
+              prompt: "Multiply col_0 by col_1.",
+              schema: { columns: tooManyCols }
+            }
+          }
+        })
+      })
+    );
+    const rpcCols = (await resCols.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(rpcCols.error.code).toBe(-32602);
+    expect(rpcCols.error.data.repairHint.rule).toBe("MCP_INVALID_SCHEMA");
+
+    // Oversized items (>50)
+    const tooManyItems = Array.from({ length: 51 }, (_, i) => ({
+      id: `item-${i}`,
+      name: `Item ${i}`,
+      values: { deal_value: 100 }
+    }));
+    const resItems = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 43,
+          method: "tools/call",
+          params: {
+            name: "compile_monday_formula",
+            arguments: {
+              prompt: "Multiply Deal Value by Win Probability into Weighted Forecast.",
+              items: tooManyItems
+            }
+          }
+        })
+      })
+    );
+    const rpcItems = (await resItems.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(rpcItems.error.code).toBe(-32602);
+    expect(rpcItems.error.data.repairHint.rule).toBe("MCP_INVALID_ITEMS");
+
+    // Oversized search (>200 chars)
+    const resSearch = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 44,
+          method: "tools/call",
+          params: {
+            name: "list_formula_templates",
+            arguments: { search: "x".repeat(201) }
+          }
+        })
+      })
+    );
+    const rpcSearch = (await resSearch.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(rpcSearch.error.code).toBe(-32602);
+    expect(rpcSearch.error.data.repairHint.rule).toBe("MCP_INVALID_SEARCH");
+
+    // Unknown tool -> -32601
+    const resUnknownTool = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 45,
+          method: "tools/call",
+          params: { name: "nonexistent_tool", arguments: {} }
+        })
+      })
+    );
+    const rpcUnknownTool = (await resUnknownTool.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(rpcUnknownTool.error.code).toBe(-32601);
+    expect(rpcUnknownTool.error.data.repairHint.rule).toBe("MCP_UNKNOWN_TOOL");
+
+    // Unknown method -> -32601
+    const resUnknownMethod = await dispatch(
+      new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 46,
+          method: "resources/list",
+          params: {}
+        })
+      })
+    );
+    const rpcUnknownMethod = (await resUnknownMethod.json()) as {
+      error: { code: number; data: { repairHint: { rule: string } } };
+    };
+    expect(rpcUnknownMethod.error.code).toBe(-32601);
+    expect(rpcUnknownMethod.error.data.repairHint.rule).toBe("MCP_UNKNOWN_METHOD");
+  });
 });

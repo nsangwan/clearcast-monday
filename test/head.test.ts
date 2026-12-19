@@ -29,7 +29,6 @@ describe("HEAD requests", () => {
   it.each([
     "/", "/board-view", "/pricing", "/monday-pricing", "/demo-video", "/how-to-use",
     "/privacy", "/terms", "/support", "/robots.txt", "/sitemap.xml", "/llms.txt",
-    "/.well-known/mcp/server-card.json", "/mcp",
     "/monday-app-manifest.json", "/api/health", "/api/v1/templates", "/api/v1/boards/head-test"
   ])("matches GET headers and omits the body for %s", async (path) => {
     const get = await fetchRoute(path, "GET");
@@ -38,6 +37,21 @@ describe("HEAD requests", () => {
     expect(get.status).toBe(200);
     expect(head.status).toBe(200);
     expect(head.headers.get("Allow")).toBe("GET, HEAD");
+    expect(Object.fromEntries(head.headers)).toEqual(Object.fromEntries(get.headers));
+    expect(head.body).toBeNull();
+    expect(await head.text()).toBe("");
+  });
+
+  it.each([
+    ["/.well-known/mcp/server-card.json", "GET, HEAD, OPTIONS"],
+    ["/mcp", "GET, HEAD, POST, OPTIONS"]
+  ])("preserves route-specific Allow header on GET and HEAD for %s", async (path, expectedAllow) => {
+    const get = await fetchRoute(path, "GET");
+    const head = await fetchRoute(path, "HEAD");
+
+    expect(get.status).toBe(200);
+    expect(head.status).toBe(200);
+    expect(head.headers.get("Allow")).toBe(expectedAllow);
     expect(Object.fromEntries(head.headers)).toEqual(Object.fromEntries(get.headers));
     expect(head.body).toBeNull();
     expect(await head.text()).toBe("");

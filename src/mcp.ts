@@ -1,4 +1,4 @@
-import type { BoardSchema, MondayBoardItem } from "./ast/types";
+import type { BoardSchema, MondayBoardItem, MondayChildRow, MondayColumnSchema, MondayColumnType } from "./ast/types";
 import { runTenItemDryRun } from "./compiler/dry-run";
 import { compileNaturalLanguagePattern } from "./compiler/pattern-compiler";
 import { verifyRecipeAst } from "./compiler/verifier";
@@ -31,8 +31,22 @@ const VALID_TEMPLATE_CATEGORIES = [
   "Data Hygiene"
 ] as const;
 
+const VALID_COLUMN_TYPES = new Set<MondayColumnType>([
+  "numbers",
+  "status",
+  "date",
+  "text",
+  "subtasks",
+  "board_relation"
+]);
+
 const MIN_PROMPT_LENGTH = 4;
 const MAX_PROMPT_LENGTH = 4000;
+const MAX_MCP_BODY_BYTES = 128 * 1024;
+const MAX_SCHEMA_COLUMNS = 100;
+const MAX_ITEMS_COUNT = 50;
+const MAX_CHILD_ROWS_PER_ITEM = 100;
+const MAX_SEARCH_LENGTH = 200;
 
 export const MCP_CORS_HEADERS: Readonly<Record<string, string>> = {
   "Access-Control-Allow-Origin": "*",
@@ -250,7 +264,8 @@ export function handleMcpServerCardGet(
   origin = CLEARCAST_BASE_URL
 ): Response {
   return mcpJsonResponse(buildMcpServerCard(env, origin), 200, {
-    "Cache-Control": "public, max-age=300"
+    "Cache-Control": "public, max-age=300",
+    Allow: "GET, HEAD, OPTIONS"
   });
 }
 
@@ -272,7 +287,10 @@ export function handleMcpGetDiscovery(
       upgrade,
       tools: MCP_TOOLS_CATALOG
     },
-    200
+    200,
+    {
+      Allow: "GET, HEAD, POST, OPTIONS"
+    }
   );
 }
 
@@ -290,56 +308,252 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function validateOptionalSchema(raw: unknown): { ok: true; schema: BoardSchema } | { ok: false; reason: string } {
+async function readBoundedBody(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get("Content-Length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return null;
+  }
+  const buffer = new Uint8Array(maxBytes);
+  let offset = 0;
+  const reader = request.body?.getReader();
+  if (reader) {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (offset + value.length > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      buffer.set(value, offset);
+      offset += value.length;
+    }
+  }
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
+    buffer.subarray(0, offset)
+  );
+}
+
+function validateColumnArray(
+  raw: unknown,
+  fieldName: string,
+  requireNonEmpty: boolean
+): { ok: true; columns: MondayColumnSchema[] } | { ok: false; reason: string } {
+  if (!Array.isArray(raw)) {
+    return { ok: false, reason: `'${fieldName}' must be an array of column definitions.` };
+  }
+  if (requireNonEmpty && raw.length === 0) {
+    return {
+      ok: false,
+      reason: `'${fieldName}' must be a non-empty array of monday.com column definitions.`
+    };
+  }
+  if (raw.length > MAX_SCHEMA_COLUMNS) {
+    return {
+      ok: false,
+      reason: `'${fieldName}' exceeds maximum allowed length of ${MAX_SCHEMA_COLUMNS} columns.`
+    };
+  }
+
+  const columns: MondayColumnSchema[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const col = raw[i];
+    if (!isPlainObject(col)) {
+      return { ok: false, reason: `${fieldName}[${i}] must be a column definition object.` };
+    }
+    if (typeof col.id !== "string" || col.id.trim().length === 0) {
+      return { ok: false, reason: `${fieldName}[${i}].id must be a non-empty string.` };
+    }
+    if (typeof col.title !== "string" || col.title.trim().length === 0) {
+      return { ok: false, reason: `${fieldName}[${i}].title must be a non-empty string.` };
+    }
+    if (typeof col.type !== "string" || !VALID_COLUMN_TYPES.has(col.type as MondayColumnType)) {
+      return {
+        ok: false,
+        reason: `${fieldName}[${i}].type must be one of: ${Array.from(VALID_COLUMN_TYPES).join(", ")}.`
+      };
+    }
+    let labels: string[] | undefined;
+    if (col.labels !== undefined) {
+      if (
+        !Array.isArray(col.labels) ||
+        col.labels.length > MAX_SCHEMA_COLUMNS ||
+        !col.labels.every((l) => typeof l === "string" && l.trim().length > 0)
+      ) {
+        return {
+          ok: false,
+          reason: `${fieldName}[${i}].labels must be an array of non-empty strings (max ${MAX_SCHEMA_COLUMNS}).`
+        };
+      }
+      labels = col.labels as string[];
+    }
+    columns.push({
+      id: col.id.trim(),
+      title: col.title.trim(),
+      type: col.type as MondayColumnType,
+      ...(labels ? { labels } : {}),
+      ...(typeof col.unit === "string" ? { unit: col.unit } : {}),
+      ...(typeof col.description === "string" ? { description: col.description } : {})
+    });
+  }
+  return { ok: true, columns };
+}
+
+function validateOptionalSchema(
+  raw: unknown
+): { ok: true; schema: BoardSchema } | { ok: false; reason: string } {
   if (raw === undefined) {
     return { ok: true, schema: DEFAULT_SANDBOX_SCHEMA };
   }
   if (!isPlainObject(raw)) {
-    return { ok: false, reason: "'schema' must be a BoardSchema object with a non-empty 'columns' array." };
+    return {
+      ok: false,
+      reason: "'schema' must be a BoardSchema object with a non-empty 'columns' array."
+    };
   }
-  if (!Array.isArray(raw.columns) || raw.columns.length === 0) {
-    return { ok: false, reason: "'schema.columns' must be a non-empty array of monday.com column definitions." };
+
+  const colsCheck = validateColumnArray(raw.columns, "schema.columns", true);
+  if (!colsCheck.ok) {
+    return colsCheck;
   }
-  const boardId = typeof raw.boardId === "string" && raw.boardId.trim() ? raw.boardId.trim() : DEFAULT_SANDBOX_SCHEMA.boardId;
-  const boardName = typeof raw.boardName === "string" && raw.boardName.trim() ? raw.boardName.trim() : "Custom monday.com Board";
-  const subitemColumns = Array.isArray(raw.subitemColumns) ? raw.subitemColumns : [];
-  const connectedBoardColumns = Array.isArray(raw.connectedBoardColumns) ? raw.connectedBoardColumns : [];
+
+  const subColsRaw = raw.subitemColumns === undefined ? [] : raw.subitemColumns;
+  const subColsCheck = validateColumnArray(subColsRaw, "schema.subitemColumns", false);
+  if (!subColsCheck.ok) {
+    return subColsCheck;
+  }
+
+  const connColsRaw = raw.connectedBoardColumns === undefined ? [] : raw.connectedBoardColumns;
+  const connColsCheck = validateColumnArray(connColsRaw, "schema.connectedBoardColumns", false);
+  if (!connColsCheck.ok) {
+    return connColsCheck;
+  }
+
+  const boardId =
+    typeof raw.boardId === "string" && raw.boardId.trim()
+      ? raw.boardId.trim()
+      : DEFAULT_SANDBOX_SCHEMA.boardId;
+  const boardName =
+    typeof raw.boardName === "string" && raw.boardName.trim()
+      ? raw.boardName.trim()
+      : "Custom monday.com Board";
 
   return {
     ok: true,
     schema: {
-      ...(raw as unknown as BoardSchema),
       boardId,
       boardName,
-      columns: raw.columns as BoardSchema["columns"],
-      subitemColumns: subitemColumns as BoardSchema["subitemColumns"],
-      connectedBoardColumns: connectedBoardColumns as BoardSchema["connectedBoardColumns"]
+      columns: colsCheck.columns,
+      subitemColumns: subColsCheck.columns,
+      connectedBoardColumns: connColsCheck.columns,
+      ...(Array.isArray(raw.holidays) && raw.holidays.every((h) => typeof h === "string")
+        ? { holidays: raw.holidays as string[] }
+        : {}),
+      ...(typeof raw.referenceDate === "string" ? { referenceDate: raw.referenceDate } : {})
     }
   };
 }
 
-function validateOptionalItems(raw: unknown): { ok: true; items: MondayBoardItem[] } | { ok: false; reason: string } {
+function validateChildRows(
+  raw: unknown,
+  fieldPath: string
+): { ok: true; rows: MondayChildRow[] } | { ok: false; reason: string } {
+  if (!Array.isArray(raw)) {
+    return { ok: false, reason: `${fieldPath} must be an array of child row objects ({ id, values }).` };
+  }
+  if (raw.length > MAX_CHILD_ROWS_PER_ITEM) {
+    return {
+      ok: false,
+      reason: `${fieldPath} exceeds maximum allowed length of ${MAX_CHILD_ROWS_PER_ITEM} rows.`
+    };
+  }
+  const rows: MondayChildRow[] = [];
+  for (let j = 0; j < raw.length; j++) {
+    const child = raw[j];
+    if (
+      !isPlainObject(child) ||
+      typeof child.id !== "string" ||
+      child.id.trim().length === 0 ||
+      !isPlainObject(child.values)
+    ) {
+      return {
+        ok: false,
+        reason: `${fieldPath}[${j}] must be an object with non-empty string 'id' and object 'values'.`
+      };
+    }
+    if (child.name !== undefined && typeof child.name !== "string") {
+      return {
+        ok: false,
+        reason: `${fieldPath}[${j}].name must be a string when provided.`
+      };
+    }
+    rows.push({
+      id: child.id.trim(),
+      name: typeof child.name === "string" && child.name.trim() ? child.name.trim() : child.id.trim(),
+      ...(typeof child.boardId === "string" ? { boardId: child.boardId } : {}),
+      values: child.values as MondayChildRow["values"]
+    });
+  }
+  return { ok: true, rows };
+}
+
+function validateOptionalItems(
+  raw: unknown
+): { ok: true; items: MondayBoardItem[] } | { ok: false; reason: string } {
   if (raw === undefined) {
     return { ok: true, items: DEFAULT_SANDBOX_ITEMS };
   }
   if (!Array.isArray(raw) || raw.length === 0) {
-    return { ok: false, reason: "'items' must be a non-empty array of MondayBoardItem objects ({ id, name, values })." };
+    return {
+      ok: false,
+      reason: "'items' must be a non-empty array of MondayBoardItem objects ({ id, name, values })."
+    };
   }
+  if (raw.length > MAX_ITEMS_COUNT) {
+    return {
+      ok: false,
+      reason: `'items' exceeds maximum allowed length of ${MAX_ITEMS_COUNT} items.`
+    };
+  }
+
+  const items: MondayBoardItem[] = [];
   for (let i = 0; i < raw.length; i++) {
     const item = raw[i];
     if (
       !isPlainObject(item) ||
       typeof item.id !== "string" ||
+      item.id.trim().length === 0 ||
       typeof item.name !== "string" ||
       !isPlainObject(item.values)
     ) {
       return {
         ok: false,
-        reason: `items[${i}] must be an object with string 'id', string 'name', and object 'values'.`
+        reason: `items[${i}] must be an object with non-empty string 'id', string 'name', and object 'values'.`
       };
     }
+
+    let subitems: MondayChildRow[] | undefined;
+    if (item.subitems !== undefined) {
+      const subCheck = validateChildRows(item.subitems, `items[${i}].subitems`);
+      if (!subCheck.ok) return subCheck;
+      subitems = subCheck.rows;
+    }
+
+    let connectedItems: MondayChildRow[] | undefined;
+    if (item.connectedItems !== undefined) {
+      const connCheck = validateChildRows(item.connectedItems, `items[${i}].connectedItems`);
+      if (!connCheck.ok) return connCheck;
+      connectedItems = connCheck.rows;
+    }
+
+    items.push({
+      id: item.id.trim(),
+      name: item.name,
+      values: item.values as MondayBoardItem["values"],
+      ...(subitems ? { subitems } : {}),
+      ...(connectedItems ? { connectedItems } : {})
+    });
   }
-  return { ok: true, items: raw as MondayBoardItem[] };
+  return { ok: true, items };
 }
 
 function formatTemplateSummary(t: VerifiedRecipeTemplate, includeAst: boolean) {
@@ -363,7 +577,42 @@ export async function handleMcpPostJsonRpc(
 
   let body: Record<string, unknown>;
   try {
-    const parsed: unknown = await request.json();
+    const rawBody = await readBoundedBody(request, MAX_MCP_BODY_BYTES);
+    if (rawBody === null) {
+      return mcpJsonResponse(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: -32600,
+            message: "Invalid Request: request body exceeds 128 KiB limit.",
+            data: {
+              isError: true,
+              repairHint: {
+                rule: "MCP_BODY_TOO_LARGE",
+                recommendedAction:
+                  "Reduce payload size to 128 KiB or less (keep custom schema columns <= 100 and items <= 50).",
+                minimalValidExample: {
+                  jsonrpc: "2.0",
+                  id: 1,
+                  method: "tools/call",
+                  params: {
+                    name: "compile_monday_formula",
+                    arguments: {
+                      prompt:
+                        "Multiply Deal Value by Win Probability to compute Weighted Forecast."
+                    }
+                  }
+                }
+              },
+              upgrade
+            }
+          }
+        },
+        413
+      );
+    }
+    const parsed: unknown = JSON.parse(rawBody);
     if (!isPlainObject(parsed)) {
       throw new Error("Expected JSON-RPC 2.0 object.");
     }
@@ -685,29 +934,54 @@ export async function handleMcpPostJsonRpc(
         maxItems = rawArgs.maxItems;
       }
 
-      const compiledAst = compileNaturalLanguagePattern(prompt, schemaCheck.schema);
-      const verification = verifyRecipeAst(compiledAst, schemaCheck.schema);
-      const dryRun = runTenItemDryRun(compiledAst, schemaCheck.schema, itemsCheck.items, maxItems);
+      try {
+        const compiledAst = compileNaturalLanguagePattern(prompt, schemaCheck.schema);
+        const verification = verifyRecipeAst(compiledAst, schemaCheck.schema);
+        const dryRun = runTenItemDryRun(compiledAst, schemaCheck.schema, itemsCheck.items, maxItems);
 
-      const structured = {
-        ok: verification.valid,
-        compilerEngine: "pattern_compiler_verified" as const,
-        boardId: schemaCheck.schema.boardId,
-        compiledAst,
-        verification,
-        dryRun,
-        upgrade
-      };
+        const structured = {
+          ok: verification.valid,
+          compilerEngine: "pattern_compiler_verified" as const,
+          boardId: schemaCheck.schema.boardId,
+          compiledAst,
+          verification,
+          dryRun,
+          upgrade
+        };
 
-      return mcpJsonResponse({
-        jsonrpc: "2.0",
-        id: rpcId,
-        result: {
-          content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
-          structuredContent: structured,
-          isError: false
-        }
-      });
+        return mcpJsonResponse({
+          jsonrpc: "2.0",
+          id: rpcId,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+            structuredContent: structured,
+            isError: false
+          }
+        });
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        return mcpJsonResponse({
+          jsonrpc: "2.0",
+          id: rpcId,
+          error: {
+            code: -32603,
+            message: `Internal error during formula compilation or dry-run evaluation: ${reason}`,
+            data: {
+              isError: true,
+              repairHint: {
+                rule: "MCP_COMPILER_INTERNAL_ERROR",
+                recommendedAction:
+                  "Verify that your custom schema column IDs and item values match expected scalar types, or retry against the default sandbox board.",
+                minimalValidExample: {
+                  prompt:
+                    "Multiply Deal Value by Win Probability to compute Weighted Forecast."
+                }
+              },
+              upgrade
+            }
+          }
+        });
+      }
     }
 
     if (toolName === "list_formula_templates") {
@@ -751,18 +1025,18 @@ export async function handleMcpPostJsonRpc(
 
       let searchFilter = "";
       if (rawArgs.search !== undefined) {
-        if (typeof rawArgs.search !== "string") {
+        if (typeof rawArgs.search !== "string" || rawArgs.search.trim().length > MAX_SEARCH_LENGTH) {
           return mcpJsonResponse({
             jsonrpc: "2.0",
             id: rpcId,
             error: {
               code: -32602,
-              message: "Invalid params: 'search' must be a string.",
+              message: `Invalid params: 'search' must be a string up to ${MAX_SEARCH_LENGTH} characters.`,
               data: {
                 isError: true,
                 repairHint: {
                   rule: "MCP_INVALID_SEARCH",
-                  recommendedAction: "Pass a keyword string for 'search' (e.g. 'subitem' or 'SLA') or omit it.",
+                  recommendedAction: `Pass a keyword string up to ${MAX_SEARCH_LENGTH} characters for 'search' (e.g. 'subitem' or 'SLA') or omit it.`,
                   minimalValidExample: {
                     search: "subitem"
                   }
