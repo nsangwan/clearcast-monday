@@ -40,6 +40,7 @@ import {
 import { renderStudioPage } from "./ui/studio-page";
 import { OPS_APP, emitOps, sanitizeOpsMessage } from "./opsTelemetry";
 
+import { monthlyTokens, receiptTier } from "./receipt";
 import { handlePolar, PolarBilling } from "./polar";
 
 export { FormulaBoardDO, PolarBilling };
@@ -102,6 +103,28 @@ const router = {
     const { pathname } = url;
 
     try {
+      if (pathname === "/checkout/pro" || pathname === "/checkout/enterprise") {
+        if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+        const checkout = resolveCheckoutConfig(env).checkout;
+        const target = pathname === "/checkout/pro" ? checkout.pro : checkout.enterprise;
+        if (!target || !target.startsWith("https://buy.polar.sh/polar_cl_")) {
+          return jsonResponse({ error: "Checkout unavailable" }, 503);
+        }
+        return new Response(null, { status: 307, headers: { Location: target, "Cache-Control": "no-store" } });
+      }
+
+      const lookup = pathname === "/api/v1/entitlement";
+      if (lookup && request.method !== "GET") {
+        return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+      }
+      const usesBilling = pathname === "/api/v1/compile" || pathname.startsWith("/api/v1/boards/") ||
+        pathname === "/api/v1/recipes" || (pathname === "/mcp" && request.method === "POST");
+      const tier = lookup || (usesBilling && request.headers.has("Authorization"))
+        ? await receiptTier(request, env) : "free";
+      if (!tier) return jsonResponse({ error: "A valid ClearCast bearer receipt is required" }, 401);
+      const tokenLimit = monthlyTokens[tier];
+      if (lookup) return jsonResponse({ tier, monthlyTokens: tokenLimit });
+
       // Static & Marketplace HTML pages
       if (request.method === "GET" && pathname === "/") {
         const boardId = sanitizeBoardId(url.searchParams.get("boardId"));
@@ -216,7 +239,7 @@ const router = {
           return handleMcpGetDiscovery(env);
         }
         if (request.method === "POST") {
-          return handleMcpPostJsonRpc(request, env, ctx);
+          return handleMcpPostJsonRpc(request, env, ctx, tier);
         }
       }
 
@@ -262,8 +285,8 @@ const router = {
       if (request.method === "GET" && boardMatch) {
         const boardId = sanitizeBoardId(boardMatch[1]);
         const stub = env.FORMULA_BOARD_DO.getByName(boardId);
-        const snapshot = await stub.getBoardSnapshot(boardId);
-        return jsonResponse(snapshot);
+        const snapshot = await stub.getBoardSnapshot(boardId, tokenLimit);
+        return jsonResponse({ ...snapshot, tier });
       }
 
       // Custom Board Schema Upsert: POST /api/v1/boards/:boardId/schema
@@ -287,7 +310,8 @@ const router = {
         const updated = await stub.upsertBoardSchemaAndItems(
           boardId,
           body.schema,
-          body.items
+          body.items,
+          tokenLimit
         );
         return jsonResponse({ ok: true, ...updated });
       }
@@ -306,7 +330,7 @@ const router = {
         const toTitle = (body.newColumnTitle ?? "Approved Spend USD").trim();
 
         const stub = env.FORMULA_BOARD_DO.getByName(boardId);
-        const snapshot = await stub.getBoardSnapshot(boardId);
+        const snapshot = await stub.getBoardSnapshot(boardId, tokenLimit);
 
         const nextSchema: BoardSchema = {
           ...snapshot.schema,
@@ -328,7 +352,8 @@ const router = {
         const updated = await stub.upsertBoardSchemaAndItems(
           boardId,
           nextSchema,
-          nextItems
+          nextItems,
+          tokenLimit
         );
         return jsonResponse({
           ok: true,
@@ -406,7 +431,8 @@ const router = {
           prompt,
           previousAst,
           schemaOverride,
-          itemsOverride
+          itemsOverride,
+          tokenLimit
         });
 
         if (!compiled.verification.valid) {
@@ -453,7 +479,8 @@ const router = {
           boardId,
           runMode: telemetry.stage === "sample_run" ? "sample" : "real",
           ...(telemetry.matchedPresetId ? { presetId: telemetry.matchedPresetId } : {}),
-          proUpgrade,
+          tier,
+          ...(tier === "free" ? { proUpgrade } : {}),
           ...compiled
         });
       }
@@ -492,7 +519,7 @@ const router = {
             prompt: body.prompt ?? body.ast.description,
             ast: body.ast
           });
-          return jsonResponse({ ok: true, recipe: activated }, 201);
+          return jsonResponse({ ok: true, tier, recipe: activated }, 201);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           if (msg.includes("Cannot activate unverified AST")) {

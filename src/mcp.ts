@@ -1,3 +1,4 @@
+import { monthlyTokens, type Tier } from "./receipt";
 import type { BoardSchema, MondayBoardItem, MondayChildRow, MondayColumnSchema, MondayColumnType } from "./ast/types";
 import { runTenItemDryRun } from "./compiler/dry-run";
 import { compileNaturalLanguagePattern } from "./compiler/pattern-compiler";
@@ -56,13 +57,17 @@ export const MCP_CORS_HEADERS: Readonly<Record<string, string>> = {
 };
 
 export interface UpgradeMetadata {
+  free: { priceUsdMonthly: number; monthlyTokens: number; maxDryRunItems: number; deterministicCalls: string };
+  activation: string;
   pro: {
     plan: string;
+    monthlyTokens: number;
     priceUsdMonthly: number;
     checkoutUrl: string;
   };
   enterprise: {
     plan: string;
+    monthlyTokens: number;
     priceUsdMonthly: number;
     checkoutUrl: string;
   };
@@ -81,12 +86,16 @@ export function buildUpgradeMetadata(env?: ConversionBindings): UpgradeMetadata 
   const enterpriseUrl = resolved?.checkout.enterprise ?? DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL;
 
   return {
+    free: { priceUsdMonthly: 0, monthlyTokens: monthlyTokens.free, maxDryRunItems: 10, deterministicCalls: "unlimited" },
+    activation: `Contact ${SUPPORT_EMAIL} for a receipt after payment. Use Authorization: Bearer <receipt> on /api/v1/entitlement, board APIs and /mcp.`,
     pro: {
+      monthlyTokens: monthlyTokens.pro,
       plan: "ClearCast Pro",
       priceUsdMonthly: 19,
       checkoutUrl: proUrl
     },
     enterprise: {
+      monthlyTokens: monthlyTokens.enterprise,
       plan: "ClearCast Enterprise",
       priceUsdMonthly: 79,
       checkoutUrl: enterpriseUrl
@@ -372,6 +381,11 @@ function validateColumnArray(
         reason: `${fieldName}[${i}].type must be one of: ${Array.from(VALID_COLUMN_TYPES).join(", ")}.`
       };
     }
+    if ((col.unit !== undefined && typeof col.unit !== "string") ||
+        (col.description !== undefined && typeof col.description !== "string") ||
+        columns.some(column => column.id === (col.id as string).trim())) {
+      return { ok: false, reason: `${fieldName} needs unique IDs and string units and descriptions.` };
+    }
     let labels: string[] | undefined;
     if (col.labels !== undefined) {
       if (
@@ -411,6 +425,12 @@ function validateOptionalSchema(
     };
   }
 
+  if ([raw.boardId, raw.boardName, raw.referenceDate].some(value =>
+      value !== undefined && (typeof value !== "string" || !value.trim())) ||
+      (raw.holidays !== undefined && (!Array.isArray(raw.holidays) ||
+        !raw.holidays.every(day => typeof day === "string")))) {
+    return { ok: false, reason: "Use non-empty strings for boardId, boardName and referenceDate and a string array for holidays." };
+  }
   const colsCheck = validateColumnArray(raw.columns, "schema.columns", true);
   if (!colsCheck.ok) {
     return colsCheck;
@@ -453,6 +473,11 @@ function validateOptionalSchema(
   };
 }
 
+function validValues(value: unknown) {
+  return isPlainObject(value) && Object.values(value).every(cell =>
+    cell === null || typeof cell === "string" || typeof cell === "boolean" || Number.isFinite(cell));
+}
+
 function validateChildRows(
   raw: unknown,
   fieldPath: string
@@ -473,11 +498,12 @@ function validateChildRows(
       !isPlainObject(child) ||
       typeof child.id !== "string" ||
       child.id.trim().length === 0 ||
-      !isPlainObject(child.values)
+      !validValues(child.values) ||
+      (child.boardId !== undefined && typeof child.boardId !== "string")
     ) {
       return {
         ok: false,
-        reason: `${fieldPath}[${j}] must be an object with non-empty string 'id' and object 'values'.`
+        reason: `${fieldPath}[${j}] must be an object with non-empty string 'id' and object 'values' containing only scalar cells.`
       };
     }
     if (child.name !== undefined && typeof child.name !== "string") {
@@ -523,11 +549,11 @@ function validateOptionalItems(
       typeof item.id !== "string" ||
       item.id.trim().length === 0 ||
       typeof item.name !== "string" ||
-      !isPlainObject(item.values)
+      !validValues(item.values)
     ) {
       return {
         ok: false,
-        reason: `items[${i}] must be an object with non-empty string 'id', string 'name', and object 'values'.`
+        reason: `items[${i}] must be an object with non-empty string 'id', string 'name', and object 'values' containing only scalar cells.`
       };
     }
 
@@ -571,9 +597,11 @@ function formatTemplateSummary(t: VerifiedRecipeTemplate, includeAst: boolean) {
 export async function handleMcpPostJsonRpc(
   request: Request,
   env?: ConversionBindings,
-  ctx?: ExecutionContext
+  ctx?: ExecutionContext,
+  tier: Tier = "free"
 ): Promise<Response> {
   const upgrade = buildUpgradeMetadata(env);
+  const _meta = { upgrade, tier };
 
   let body: Record<string, unknown>;
   try {
@@ -653,10 +681,11 @@ export async function handleMcpPostJsonRpc(
   }
 
   const hasId = Object.prototype.hasOwnProperty.call(body, "id");
-  const rpcId = hasId ? (body.id as string | number | null) : null;
+  const invalidId = hasId && body.id !== null && typeof body.id !== "string" && !Number.isFinite(body.id);
+  const rpcId = hasId && !invalidId ? (body.id as string | number | null) : null;
   const method = typeof body.method === "string" ? body.method : "";
 
-  if (body.jsonrpc !== "2.0" || !method) {
+  if (body.jsonrpc !== "2.0" || !method || invalidId) {
     return mcpJsonResponse(
       {
         jsonrpc: "2.0",
@@ -715,6 +744,7 @@ export async function handleMcpPostJsonRpc(
       jsonrpc: "2.0",
       id: rpcId,
       result: {
+        _meta,
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: {
           tools: { listChanged: false }
@@ -735,6 +765,7 @@ export async function handleMcpPostJsonRpc(
       jsonrpc: "2.0",
       id: rpcId,
       result: {
+        _meta,
         tools: MCP_TOOLS_CATALOG
       }
     });
@@ -801,15 +832,41 @@ export async function handleMcpPostJsonRpc(
       });
     }
 
-    if (toolName === "compile_monday_formula") {
-      emitOps(ctx, request, {
-        app: OPS_APP,
-        kind: "funnel",
-        stage: "mcp_call",
-        route: "/mcp",
-        context: "tool:compile_monday_formula"
+    const tool = MCP_TOOLS_CATALOG.find(entry => entry.name === toolName);
+    if (tool && Object.keys(rawArgs).some(key => !Object.hasOwn(tool.inputSchema.properties, key))) {
+      return mcpJsonResponse({
+        jsonrpc: "2.0", id: rpcId,
+        error: {
+          code: -32602, message: "Invalid params: unexpected tool arguments.",
+          data: {
+            isError: true, upgrade,
+            repairHint: {
+              rule: "MCP_UNKNOWN_ARGUMENT",
+              recommendedAction: "Use only these arguments: " + Object.keys(tool.inputSchema.properties).join(", "),
+              minimalValidExample: toolName === "compile_monday_formula" ? { prompt: "Sum subitem costs" } : {}
+            }
+          }
+        }
       });
+    }
 
+    function success(structured: object) {
+      const response = mcpJsonResponse({
+        jsonrpc: "2.0", id: rpcId,
+        result: {
+          _meta,
+          content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+          structuredContent: structured,
+          isError: false
+        }
+      });
+      emitOps(ctx, request, {
+        app: OPS_APP, kind: "funnel", stage: "mcp_call", route: "/mcp", context: "tool:" + toolName
+      });
+      return response;
+    }
+
+    if (toolName === "compile_monday_formula") {
       const prompt = typeof rawArgs.prompt === "string" ? rawArgs.prompt.trim() : "";
       if (prompt.length < MIN_PROMPT_LENGTH || prompt.length > MAX_PROMPT_LENGTH) {
         return mcpJsonResponse({
@@ -949,15 +1006,7 @@ export async function handleMcpPostJsonRpc(
           upgrade
         };
 
-        return mcpJsonResponse({
-          jsonrpc: "2.0",
-          id: rpcId,
-          result: {
-            content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
-            structuredContent: structured,
-            isError: false
-          }
-        });
+        return success(structured);
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         return mcpJsonResponse({
@@ -985,14 +1034,6 @@ export async function handleMcpPostJsonRpc(
     }
 
     if (toolName === "list_formula_templates") {
-      emitOps(ctx, request, {
-        app: OPS_APP,
-        kind: "funnel",
-        stage: "mcp_call",
-        route: "/mcp",
-        context: "tool:list_formula_templates"
-      });
-
       let categoryFilter: string | undefined;
       if (rawArgs.category !== undefined) {
         if (
@@ -1122,15 +1163,7 @@ export async function handleMcpPostJsonRpc(
         upgrade
       };
 
-      return mcpJsonResponse({
-        jsonrpc: "2.0",
-        id: rpcId,
-        result: {
-          content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
-          structuredContent: structured,
-          isError: false
-        }
-      });
+      return success(structured);
     }
 
     return mcpJsonResponse({

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 
 const url = "https://clearcast.example/api/webhooks/polar";
@@ -137,4 +137,109 @@ describe("Polar fulfillment", () => {
     await send(await signed("subscription.canceled", { id }));
     expect(await state(id)).toMatchObject({ tier: "free" });
   });
+});
+
+const billing = { ...configured, POLAR_RECEIPT_SECRET: "test-receipt-key".repeat(3) };
+
+async function receipt(id: string, kind = "subscription") {
+  const message = `cc1.${kind}.${id}`;
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(billing.POLAR_RECEIPT_SECRET),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return "Bearer " + message + "." + Array.from(new Uint8Array(signature), n => n.toString(16).padStart(2, "0")).join("");
+}
+
+function api(path: string, authorization?: string, payload?: object) {
+  return send(new Request(new URL(path, url), {
+    method: payload ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", ...(authorization ? { authorization } : {}) },
+    body: JSON.stringify(payload)
+  }), billing);
+}
+
+describe("Consumption of Polar receipts", () => {
+  const lookup = "/api/v1/entitlement";
+  it("rejects unsigned or altered identifiers before lookup and never reads a grant from KV", async () => {
+    const token = await receipt("private");
+    await env.POLAR_ENTITLEMENTS.put("entitlement:subscription:private", JSON.stringify({ tier: "enterprise" }));
+    for (const auth of [undefined, "Bearer private", token.replace("private", "other")]) {
+      expect((await api(lookup + "?id=private", auth)).status).toBe(401);
+    }
+    const response = await api(lookup, token);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ tier: "free", monthlyTokens: 50000 });
+    expect((await api(lookup, token, {})).status).toBe(405);
+  });
+
+  it("applies live quota to compile and snapshot per caller, including upgrades and immediate revocation", async () => {
+    const id = "paid-board";
+    const token = await receipt(id);
+    const board = "/api/v1/boards/" + id;
+    const stub = env.FORMULA_BOARD_DO.getByName(id);
+    await stub.configureTokenLimit(250000, 60000);
+    await send(await signed("order.paid", { id: "payment", subscription_id: id }));
+    const result = await api("/api/v1/compile", token, { boardId: id, prompt: "Sum subitem costs" });
+    expect(await result.json()).toMatchObject({ tier: "pro", quota: { tokenLimit: 250000, quotaExhausted: false } });
+    expect(await (await api(board)).json()).toMatchObject({ tier: "free", quota: { tokenLimit: 50000, quotaExhausted: true } });
+    await send(await signed("subscription.updated", { id, status: "active", product_id: env.POLAR_PRODUCT_ENTERPRISE_ID }));
+    expect(await (await api(board, token)).json()).toMatchObject({ tier: "enterprise", quota: { tokenLimit: 2500000 } });
+    const rpc = await api("/mcp", token, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect(await rpc.json()).toMatchObject({ result: { _meta: { tier: "enterprise" } } });
+    await send(await signed("subscription.revoked", { id }, 0, "2020-01-01"));
+    expect(await (await api(lookup, token)).json()).toEqual({ tier: "free", monthlyTokens: 50000 });
+  });
+
+  it("blocks delayed refunded payments across intervening subscription updates", async () => {
+    const id = "late-refund";
+    const token = await receipt(id);
+    const order = { id: "first", subscription_id: id };
+    await send(await signed("order.paid", order, 0, "2025-01-01"));
+    await send(await signed("subscription.active", { id }, 0, "2025-01-03"));
+    await send(await signed("order.refunded", order, 0, "2025-01-02"));
+    await send(await signed("subscription.active", { id }, 0, "2025-01-04"));
+    expect(await (await api(lookup, token)).json()).toMatchObject({ tier: "free" });
+    await send(await signed("order.paid", { ...order, id: "second" }, 0, "2025-01-05"));
+    await send(await signed("order.paid", { ...order, product_id: env.POLAR_PRODUCT_ENTERPRISE_ID }));
+    expect(await (await api(lookup, token)).json()).toMatchObject({ tier: "pro" });
+  });
+
+  it("rejects conflicting product IDs and respects standalone order receipts", async () => {
+    const id = "single";
+    const token = await receipt(id, "order");
+    await send(await signed("order.paid", { id, product: { id: "unrelated" } }));
+    expect(await (await api(lookup, token)).json()).toMatchObject({ tier: "free" });
+    await send(await signed("order.paid", { id }));
+    expect(await (await api(lookup, token)).json()).toMatchObject({ tier: "pro" });
+    await send(await signed("order.refunded", { id }));
+    expect(await (await api(lookup, token)).json()).toMatchObject({ tier: "free" });
+  });
+
+  it("silently rejects empty or missing signatures", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    const warn = vi.spyOn(console, "warn");
+    try {
+      for (const headers of [new Headers(), new Headers({ "webhook-signature": " " })]) {
+        expect((await send(new Request(url, { method: "POST", body: "{}", headers }))).status).toBe(401);
+      }
+      expect(spy).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+  });
+});
+
+it("keeps a renewal active when an older invoice is refunded later", async () => {
+  const subscription_id = "renewal";
+  const first = { id: "earlier", subscription_id, created_at: "2025-01-01" };
+  const renewal = { id: "later", subscription_id, created_at: "2025-02-01" };
+  await send(await signed("order.paid", first, 0, "2025-01-01"));
+  await send(await signed("order.paid", renewal, 0, "2025-02-01"));
+  await send(await signed("order.refunded", first, 0, "2025-02-02"));
+  expect(await state(subscription_id)).toMatchObject({ orderId: "later", tier: "pro" });
+  await send(await signed("subscription.canceled", { id: subscription_id }, 0, "2025-02-03"));
+  await send(await signed("order.paid", renewal, 0, "2025-02-04"));
+  expect(await state(subscription_id)).toMatchObject({ tier: "free" });
 });

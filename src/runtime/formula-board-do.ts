@@ -1,3 +1,4 @@
+import { monthlyTokens } from "../receipt";
 import { DurableObject } from "cloudflare:workers";
 import { evaluateRecipeOnItem } from "../ast/evaluator";
 import type {
@@ -287,6 +288,7 @@ export class FormulaBoardDO extends DurableObject<Env> {
     repairDelta?: number;
     driftDelta?: number;
     tokensDelta: number;
+    tokenLimit?: number;
   }): TokenQuotaSummary {
     const periodKey = currentMonthPeriodKey();
     this.getOrInitQuotaRow(periodKey);
@@ -306,26 +308,28 @@ export class FormulaBoardDO extends DurableObject<Env> {
       now,
       periodKey
     );
-    return this.getQuotaSummarySync();
+    return this.getQuotaSummarySync(args.tokenLimit);
   }
 
-  private getQuotaSummarySync(): TokenQuotaSummary {
+  private getQuotaSummarySync(tokenLimit?: number): TokenQuotaSummary {
     const row = this.getOrInitQuotaRow();
     const zeroTokenCountRow = this.ctx.storage.sql
       .exec<{ cnt: number }>(
         "SELECT COUNT(*) as cnt FROM execution_ledger WHERE llm_tokens_used = 0"
       )
       .one();
-    const remainingTokens = Math.max(0, row.token_limit - row.tokens_used);
+    // The usage ledger is shared per board. Never persist a caller's paid ceiling.
+    const limit = tokenLimit ?? Math.min(row.token_limit, monthlyTokens.free);
+    const remainingTokens = Math.max(0, limit - row.tokens_used);
     return {
       periodKey: row.period_key,
       compileCalls: row.compile_calls,
       repairCalls: row.repair_calls,
       driftCalls: row.drift_calls,
       tokensUsed: row.tokens_used,
-      tokenLimit: row.token_limit,
+      tokenLimit: limit,
       remainingTokens,
-      quotaExhausted: row.tokens_used >= row.token_limit,
+      quotaExhausted: row.tokens_used >= limit,
       webhookExecutionsZeroToken: zeroTokenCountRow?.cnt ?? 0
     };
   }
@@ -360,7 +364,7 @@ export class FormulaBoardDO extends DurableObject<Env> {
     return this.getQuotaSummarySync();
   }
 
-  async getBoardSnapshot(boardId: string): Promise<{
+  async getBoardSnapshot(boardId: string, tokenLimit?: number): Promise<{
     schema: BoardSchema;
     items: MondayBoardItem[];
     recipes: StoredRecipeRecord[];
@@ -375,14 +379,15 @@ export class FormulaBoardDO extends DurableObject<Env> {
       recipes: this.listRecipesSync(boardId),
       ledger: this.listLedgerSync(boardId, 25),
       driftAlerts: this.listDriftAlertsSync(boardId),
-      quota: this.getQuotaSummarySync()
+      quota: this.getQuotaSummarySync(tokenLimit)
     };
   }
 
   async upsertBoardSchemaAndItems(
     boardId: string,
     schema: BoardSchema,
-    items?: MondayBoardItem[]
+    items?: MondayBoardItem[],
+    tokenLimit?: number
   ): Promise<{
     schema: BoardSchema;
     driftAlertsTriggered: DriftAlertRecord[];
@@ -410,7 +415,7 @@ export class FormulaBoardDO extends DurableObject<Env> {
     // Proactively scan active recipes for schema drift whenever schema changes!
     const driftAlertsTriggered = await this.scanActiveRecipesForDrift(
       boardId,
-      normalizedSchema
+      normalizedSchema, tokenLimit
     );
 
     return {
@@ -533,12 +538,13 @@ export class FormulaBoardDO extends DurableObject<Env> {
     previousAst?: ClearCastRecipeAst;
     schemaOverride?: BoardSchema;
     itemsOverride?: MondayBoardItem[];
+    tokenLimit?: number;
   }): Promise<CompileRecipeResponse & { quota: TokenQuotaSummary }> {
     const seeded = this.ensureBoardSeeded(args.boardId);
     const schema = args.schemaOverride ?? seeded.schema;
     const items = args.itemsOverride ?? seeded.items;
 
-    const currentQuota = this.getQuotaSummarySync();
+    const currentQuota = this.getQuotaSummarySync(args.tokenLimit);
     const aiGenerator = currentQuota.quotaExhausted
       ? null
       : createWorkersAiGenerator(this.env.AI, this.env.AI_MODEL);
@@ -557,6 +563,7 @@ export class FormulaBoardDO extends DurableObject<Env> {
     );
 
     const updatedQuota = this.recordTokenUsage({
+      tokenLimit: args.tokenLimit,
       compileDelta: 1,
       repairDelta: repairTurnsCount,
       tokensDelta: compiled.totalTokensUsed
@@ -617,10 +624,11 @@ export class FormulaBoardDO extends DurableObject<Env> {
     boardId: string,
     recipe: StoredRecipeRecord,
     schema: BoardSchema,
-    diagnostics: ReturnType<typeof verifyRecipeAst>["diagnostics"]
+    diagnostics: ReturnType<typeof verifyRecipeAst>["diagnostics"],
+    tokenLimit?: number
   ): Promise<DriftAlertRecord> {
     const now = new Date().toISOString();
-    const quota = this.getQuotaSummarySync();
+    const quota = this.getQuotaSummarySync(tokenLimit);
 
     const proposal = await proposeSelfHealingDriftRemap({
       recipeName: recipe.name,
@@ -691,7 +699,8 @@ export class FormulaBoardDO extends DurableObject<Env> {
 
   private async scanActiveRecipesForDrift(
     boardId: string,
-    schema: BoardSchema
+    schema: BoardSchema,
+    tokenLimit?: number
   ): Promise<DriftAlertRecord[]> {
     const activeRecipes = this.listRecipesSync(boardId).filter(
       (r) => r.status === "active"
@@ -704,7 +713,7 @@ export class FormulaBoardDO extends DurableObject<Env> {
           boardId,
           recipe,
           schema,
-          check.diagnostics
+          check.diagnostics, tokenLimit
         );
         alerts.push(alert);
       }

@@ -361,7 +361,7 @@ export async function handleLeadPost(
 
   const planLabels: Record<string, string> = {
     team: "ClearCast Team ($19/mo)",
-    pro: "ClearCast Pro ($39/mo)",
+    pro: "ClearCast Pro ($19/mo)",
     business: "ClearCast Business",
     enterprise: "ClearCast Enterprise ($79/mo)",
     b2b_invoice: "ClearCast Wise B2B Invoice"

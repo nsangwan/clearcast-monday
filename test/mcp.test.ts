@@ -807,3 +807,53 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
     expect(rpcUnknownMethod.error.data.repairHint.rule).toBe("MCP_UNKNOWN_METHOD");
   });
 });
+
+describe("MCP conversion", () => {
+  function rpc(method: string, params: object = {}) {
+    return dispatch(new Request("https://clearcast.pistacks.com/mcp", {
+      method: "POST", headers: { "x-ops-telemetry-test": "1" }, body: JSON.stringify({ jsonrpc: "2.0", id: 42, method, params })
+    }));
+  }
+
+  it("returns upgrade metadata on all successes and counts only valid tool calls", async () => {
+    const { events, spy } = mockOpsFetch();
+    try {
+      for (const [method, params] of [
+        ["initialize", {}], ["tools/list", {}],
+        ["tools/call", { name: "compile_monday_formula", arguments: { prompt: "Sum subitem costs" } }],
+        ["tools/call", { name: "list_formula_templates" }]
+      ] as const) {
+        expect(await (await rpc(method, params)).json()).toMatchObject({
+          result: { _meta: { tier: "free", upgrade: {
+            free: { maxDryRunItems: 10, monthlyTokens: 50000 },
+            pro: { priceUsdMonthly: 19, checkoutUrl: DEFAULT_POLAR_PRO_CHECKOUT_URL },
+            enterprise: { priceUsdMonthly: 79, checkoutUrl: DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL },
+            wiseB2b: { intakeEndpoint: "https://clearcast.pistacks.com/api/v1/lead" }
+          } } }
+        });
+      }
+      for (const args of [{}, { prompt: "hello", schema: { columns: [] } },
+        { prompt: "hello", items: [{ id: "1", name: "item", values: { bad: {} } }] },
+        { prompt: "hello", schema: { columns: [{ id: "x", title: "X", type: "text", unit: 1 }] } },
+        { prompt: "hello", extra: true }, null]) {
+        expect(await (await rpc("tools/call", { name: "compile_monday_formula", arguments: args })).json())
+          .toMatchObject({ error: { code: -32602, data: { repairHint: { recommendedAction: expect.any(String) } } } });
+      }
+      for (const args of [{ category: "bad" }, { includeAst: 1 }, { unexpected: false }]) {
+        expect(await (await rpc("tools/call", { name: "list_formula_templates", arguments: args })).json())
+          .toMatchObject({ error: { code: -32602, data: { repairHint: { recommendedAction: expect.any(String) } } } });
+      }
+      expect(events.filter(e => e.stage === "mcp_call")).toHaveLength(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each(["pro", "enterprise"])("redirects %s only to its configured Polar checkout", async plan => {
+    const url = "https://clearcast.pistacks.com/checkout/" + plan + "?next=https://example.com";
+    const res = await dispatch(new Request(url));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe(plan === "pro" ? DEFAULT_POLAR_PRO_CHECKOUT_URL : DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL);
+    expect((await dispatch(new Request(url, { method: "POST" }))).status).toBe(405);
+  });
+});

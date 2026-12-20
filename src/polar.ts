@@ -45,7 +45,7 @@ async function authenticate(headers: Headers, body: Uint8Array, secret?: string)
       if (!/^v1,[A-Za-z0-9+/]{43}=$/.test(token)) continue;
       const signature = token.slice(3);
       if (btoa(atob(signature)) !== signature) continue;
-      if (await crypto.subtle.verify("HMAC", key, decode(signature), signed)) return { id, time: Number(time) * 1000 };
+      if (await crypto.subtle.verify("HMAC", key, decode(signature), signed)) return { id };
     }
   } catch {
     // Malformed key material is an authentication failure.
@@ -62,37 +62,74 @@ type Change = {
   workspaceId?: string;
   expiresAt?: number;
   orderId?: string;
+  orderCreatedAt?: number;
   reason: string;
 };
 
 export class PolarBilling extends DurableObject<Env> {
+  async tier() {
+    const current = await this.ctx.storage.get<Change>("current");
+    if (!current || (current.expiresAt && current.expiresAt <= Date.now())) return "free";
+    return current.tier;
+  }
+
   async apply(change: Change) {
     // KV is eventually consistent. Keep ordering and deduplication in the same
     // object for a subscription and all its orders, including refunds.
     return this.ctx.blockConcurrencyWhile(async () => {
       const storage = this.ctx.storage;
       const receipt = "seen:" + change.delivery;
-      if (await storage.get(receipt)) return "duplicate";
       const prior = await storage.get<Change>("current");
-      if (prior && (prior.timestamp > change.timestamp ||
-          (prior.timestamp === change.timestamp && prior.tier === "free") ||
-          prior.reason === "subscription.revoked" ||
-          (prior.reason === "order.refunded" && change.tier !== "free" &&
-            (change.reason !== "order.paid" || change.orderId === prior.orderId)))) {
+      if (await storage.get(receipt)) {
+        if (prior && await storage.get("unpublished")) {
+          await this.env.POLAR_ENTITLEMENTS.put(change.key, JSON.stringify(prior));
+          await storage.delete("unpublished");
+        }
+        return "duplicate";
+      }
+      const refund = change.reason === "order.refunded";
+      const revoked = change.reason === "subscription.revoked";
+      const stale = prior && prior.timestamp > change.timestamp;
+      const differentOrder = prior?.orderId && prior.orderId !== change.orderId;
+      if (prior?.reason === "subscription.revoked" ||
+          (change.orderId && await storage.get("refunded:" + change.orderId))) return "ignored";
+
+      // A later refund for an older billing period must not cancel a renewal.
+      // Remember the order even when its refund doesn't change the current tier.
+      const olderOrder = differentOrder && prior.orderCreatedAt && change.orderCreatedAt &&
+        change.orderCreatedAt < prior.orderCreatedAt;
+      if (change.orderId && (olderOrder || (refund && differentOrder && stale))) {
+        if (refund) await storage.put("refunded:" + change.orderId, true);
         return "ignored";
+      }
+
+      // Terminal revocation and a refund of the current payment take precedence
+      // over intervening subscription updates, regardless of delivery order.
+      if (!revoked && !refund) {
+        if (stale || (prior?.timestamp === change.timestamp && prior.tier === "free")) return "ignored";
+        if (prior?.reason === "order.refunded" &&
+            (change.reason !== "order.paid" || !differentOrder)) return "ignored";
+        if (prior?.tier === "free" && change.orderId &&
+            (change.reason === "order.created" || !differentOrder)) return "ignored";
       }
       // An order event carries payment state, not the cancellation schedule.
       const next = {
         ...change,
+        timestamp: Math.max(change.timestamp, prior?.timestamp ?? 0),
+        orderId: change.orderId ?? prior?.orderId,
+        orderCreatedAt: change.orderCreatedAt ?? (differentOrder && change.orderId ? undefined : prior?.orderCreatedAt),
         expiresAt: change.orderId && change.tier !== "free" && prior?.tier !== "free"
           ? prior?.expiresAt : change.expiresAt,
         customerId: change.customerId ?? prior?.customerId,
         workspaceId: change.workspaceId ?? prior?.workspaceId
       };
-      // Only acknowledge after publication. A failed KV write must be retryable.
-      await this.env.POLAR_ENTITLEMENTS.put(change.key, JSON.stringify(next));
       if (next.expiresAt) await storage.setAlarm(next.expiresAt);
-      await storage.put({ current: next, [receipt]: true });
+      await storage.put({
+        current: next, unpublished: true, [receipt]: true,
+        ...(refund ? { ["refunded:" + change.orderId]: true } : {})
+      });
+      await this.env.POLAR_ENTITLEMENTS.put(change.key, JSON.stringify(next));
+      await storage.delete("unpublished");
       return next.tier !== "free" && (!prior || prior.tier === "free") ? "activated" : "updated";
     });
   }
@@ -102,7 +139,7 @@ export class PolarBilling extends DurableObject<Env> {
       const current = await this.ctx.storage.get<Change>("current");
       if (!current?.expiresAt || current.expiresAt > Date.now()) return;
       const expired: Change = {
-        ...current, timestamp: current.expiresAt, tier: "free", reason: "expired"
+        ...current, timestamp: Math.max(current.timestamp, current.expiresAt), tier: "free", reason: "expired"
       };
       await this.env.POLAR_ENTITLEMENTS.put(current.key, JSON.stringify(expired));
       await this.ctx.storage.put("current", expired);
@@ -138,6 +175,9 @@ export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_S
   const type = event.type;
   const data = fields(event.data);
   const product = identifier(data.product_id ?? fields(data.product).id);
+  if (fields(data.product).id !== undefined && fields(data.product).id !== product) {
+    return Response.json({ result: "ignored" });
+  }
   const tier = product && product === env.POLAR_PRODUCT_PRO_ID ? "pro"
     : product && product === env.POLAR_PRODUCT_ENTERPRISE_ID ? "enterprise" : null;
   const ignored = () => Response.json({ result: "ignored" });
@@ -148,9 +188,9 @@ export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_S
   switch (type) {
     case "order.created":
       if (data.paid !== true && data.status !== "paid") return ignored();
-      active = true;
-      break;
+      // Fall through to reject contradictory payment state.
     case "order.paid":
+      if (data.paid === false || (data.status && data.status !== "paid")) return ignored();
       active = true;
       break;
     case "subscription.active":
@@ -160,6 +200,7 @@ export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_S
       if (type === "subscription.created" && data.status !== "active" && data.status !== "trialing") {
         return ignored();
       }
+      if (data.ended_at) break;
       const end = date(data.ends_at ?? data.current_period_end);
       if (data.cancel_at_period_end === true) {
         active = end > Date.now() && !data.ended_at &&
@@ -182,16 +223,22 @@ export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_S
   const resourceId = identifier(data.id);
   if (!resourceId) return new Response(null, { status: 400 });
   const subscription = type.startsWith("subscription.") ? resourceId : data.subscription_id ?? fields(data.subscription).id;
+  if (type.startsWith("order.") && fields(data.subscription).id !== undefined &&
+      fields(data.subscription).id !== subscription) return new Response(null, { status: 400 });
   const id = identifier(subscription ?? resourceId);
   if (!id) return new Response(null, { status: 400 });
   const key = `entitlement:${subscription ? "subscription" : "order"}:${id}`;
   const meta = fields(data.metadata);
-  const timestamp = date(event.timestamp ?? data.modified_at);
+  const created = date(data.created_at);
+  const modified = date(data.modified_at);
+  const timestamp = Number.isFinite(modified) ? modified : date(event.timestamp);
+  if (!Number.isFinite(timestamp)) return new Response(null, { status: 400 });
   try {
     const result = await env.POLAR_BILLING.getByName(key).apply({
       key, delivery: auth.id, reason: type, tier: active ? tier : "free", expiresAt,
-      timestamp: Number.isFinite(timestamp) ? timestamp : auth.time,
+      timestamp,
       orderId: type.startsWith("order.") ? resourceId : undefined,
+      orderCreatedAt: type.startsWith("order.") && Number.isFinite(created) ? created : undefined,
       customerId: identifier(data.customer_id ?? fields(data.customer).id),
       workspaceId: identifier(meta.workspace_id ?? meta.monday_account_id)
     });
