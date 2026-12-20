@@ -8,13 +8,17 @@ export default defineConfig({
       miniflare: {
         compatibilityDate: "2026-12-12",
         compatibilityFlags: ["nodejs_compat"],
+        kvNamespaces: ["POLAR_ENTITLEMENTS"],
         durableObjects: {
+          POLAR_BILLING: { className: "PolarBilling", useSQLite: true },
           FORMULA_BOARD_DO: {
             className: "FormulaBoardDO",
             useSQLite: true
           }
         },
         bindings: {
+          POLAR_PRODUCT_PRO_ID: "10b36d7d-0661-406e-b67d-9a0172ce0648",
+          POLAR_PRODUCT_ENTERPRISE_ID: "66678ca1-87f9-4a69-95d0-c51b6aa3d316",
           INDEXNOW_KEY: "0123456789abcdef0123456789abcdef",
           APP_NAME: "ClearCast for monday.com",
           APP_VERSION: "1.0.0",

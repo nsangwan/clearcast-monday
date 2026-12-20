@@ -40,7 +40,9 @@ import {
 import { renderStudioPage } from "./ui/studio-page";
 import { OPS_APP, emitOps, sanitizeOpsMessage } from "./opsTelemetry";
 
-export { FormulaBoardDO };
+import { handlePolar, PolarBilling } from "./polar";
+
+export { FormulaBoardDO, PolarBilling };
 
 function htmlResponse(html: string, allowMondayIframe: boolean = false): Response {
   const frameAncestors = allowMondayIframe
@@ -223,7 +225,7 @@ const router = {
       }
 
       // Health & Templates API
-      if (request.method === "GET" && pathname === "/api/health") {
+      if (request.method === "GET" && (pathname === "/api/health" || pathname === "/health")) {
         return jsonResponse({
           ok: true,
           app: env.APP_NAME,
@@ -705,6 +707,9 @@ const router = {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (new URL(request.url).pathname === "/api/webhooks/polar") {
+      return handlePolar(request, env, ctx);
+    }
     const isHead = request.method === "HEAD";
     const routedRequest = isHead ? new Request(request, { method: "GET" }) : request;
     const response = await router.fetch(routedRequest, env, ctx);

@@ -1,0 +1,206 @@
+import { DurableObject } from "cloudflare:workers";
+import { emitOps, OPS_APP } from "./opsTelemetry";
+
+const limit = 256 * 1024;
+const utf8 = new TextEncoder();
+
+async function readBody(request: Request) {
+  if (Number(request.headers.get("content-length")) > limit) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const bytes = new Uint8Array(limit);
+  let offset = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return bytes.subarray(0, offset);
+    if (offset + value.byteLength > limit) {
+      void reader.cancel().catch(() => {});
+      return null;
+    }
+    bytes.set(value, offset);
+    offset += value.byteLength;
+  }
+}
+
+function decode(value: string) {
+  return Uint8Array.from(atob(value), c => c.charCodeAt(0));
+}
+
+async function authenticate(headers: Headers, body: Uint8Array, secret?: string) {
+  const id = headers.get("webhook-id");
+  const time = headers.get("webhook-timestamp");
+  const signatures = headers.get("webhook-signature");
+  if (!secret?.trim() || !id || !/^[\w-]{1,200}$/.test(id) || !signatures ||
+      !time || !/^\d{10}$/.test(time) || Math.abs(Math.floor(Date.now() / 1000) - Number(time)) > 300) {
+    return null;
+  }
+  const prefix = utf8.encode(`${id}.${time}.`);
+  const signed = new Uint8Array(prefix.length + body.length);
+  signed.set(prefix);
+  signed.set(body, prefix.length);
+  try {
+    const raw = secret.startsWith("whsec_") ? decode(secret.slice(6)) : utf8.encode(secret);
+    const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    for (const token of signatures.split(" ")) {
+      if (!/^v1,[A-Za-z0-9+/]{43}=$/.test(token)) continue;
+      const signature = token.slice(3);
+      if (btoa(atob(signature)) !== signature) continue;
+      if (await crypto.subtle.verify("HMAC", key, decode(signature), signed)) return { id, time: Number(time) * 1000 };
+    }
+  } catch {
+    // Malformed key material is an authentication failure.
+  }
+  return null;
+}
+
+type Change = {
+  key: string;
+  delivery: string;
+  timestamp: number;
+  tier: "pro" | "enterprise" | "free";
+  customerId?: string;
+  workspaceId?: string;
+  expiresAt?: number;
+  orderId?: string;
+  reason: string;
+};
+
+export class PolarBilling extends DurableObject<Env> {
+  async apply(change: Change) {
+    // KV is eventually consistent. Keep ordering and deduplication in the same
+    // object for a subscription and all its orders, including refunds.
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const storage = this.ctx.storage;
+      const receipt = "seen:" + change.delivery;
+      if (await storage.get(receipt)) return "duplicate";
+      const prior = await storage.get<Change>("current");
+      if (prior && (prior.timestamp > change.timestamp ||
+          (prior.timestamp === change.timestamp && prior.tier === "free") ||
+          prior.reason === "subscription.revoked" ||
+          (prior.reason === "order.refunded" && change.tier !== "free" &&
+            (change.reason !== "order.paid" || change.orderId === prior.orderId)))) {
+        return "ignored";
+      }
+      // An order event carries payment state, not the cancellation schedule.
+      const next = {
+        ...change,
+        expiresAt: change.orderId && change.tier !== "free" && prior?.tier !== "free"
+          ? prior?.expiresAt : change.expiresAt,
+        customerId: change.customerId ?? prior?.customerId,
+        workspaceId: change.workspaceId ?? prior?.workspaceId
+      };
+      // Only acknowledge after publication. A failed KV write must be retryable.
+      await this.env.POLAR_ENTITLEMENTS.put(change.key, JSON.stringify(next));
+      if (next.expiresAt) await storage.setAlarm(next.expiresAt);
+      await storage.put({ current: next, [receipt]: true });
+      return next.tier !== "free" && (!prior || prior.tier === "free") ? "activated" : "updated";
+    });
+  }
+
+  async alarm() {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const current = await this.ctx.storage.get<Change>("current");
+      if (!current?.expiresAt || current.expiresAt > Date.now()) return;
+      const expired: Change = {
+        ...current, timestamp: current.expiresAt, tier: "free", reason: "expired"
+      };
+      await this.env.POLAR_ENTITLEMENTS.put(current.key, JSON.stringify(expired));
+      await this.ctx.storage.put("current", expired);
+    });
+  }
+}
+
+function fields(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+function identifier(value: unknown) {
+  return typeof value === "string" && /^[\w-]{1,128}$/.test(value) ? value : undefined;
+}
+
+function date(value: unknown) {
+  return typeof value === "string" ? Date.parse(value) : NaN;
+}
+
+export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_SECRET?: string }, ctx: ExecutionContext) {
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  const body = await readBody(request);
+  if (!body) return new Response(null, { status: 413 });
+  const auth = await authenticate(request.headers, body, env.POLAR_WEBHOOK_SECRET);
+  if (!auth) return new Response(null, { status: 401 });
+
+  let event;
+  try {
+    event = fields(JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(body)));
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  const type = event.type;
+  const data = fields(event.data);
+  const product = identifier(data.product_id ?? fields(data.product).id);
+  const tier = product && product === env.POLAR_PRODUCT_PRO_ID ? "pro"
+    : product && product === env.POLAR_PRODUCT_ENTERPRISE_ID ? "enterprise" : null;
+  const ignored = () => Response.json({ result: "ignored" });
+  if (!tier) return ignored();
+
+  let active = false;
+  let expiresAt: number | undefined;
+  switch (type) {
+    case "order.created":
+      if (data.paid !== true && data.status !== "paid") return ignored();
+      active = true;
+      break;
+    case "order.paid":
+      active = true;
+      break;
+    case "subscription.active":
+    case "subscription.created":
+    case "subscription.updated":
+    case "subscription.canceled": {
+      if (type === "subscription.created" && data.status !== "active" && data.status !== "trialing") {
+        return ignored();
+      }
+      const end = date(data.ends_at ?? data.current_period_end);
+      if (data.cancel_at_period_end === true) {
+        active = end > Date.now() && !data.ended_at &&
+          (data.status === "active" || data.status === "trialing" || !data.status);
+        if (active) expiresAt = end;
+        break;
+      }
+      active = type !== "subscription.canceled" &&
+        (data.status === "active" || data.status === "trialing" ||
+          (type === "subscription.active" && !data.status));
+      break;
+    }
+    case "subscription.revoked":
+    case "order.refunded":
+      break;
+    default:
+      return ignored();
+  }
+
+  const resourceId = identifier(data.id);
+  if (!resourceId) return new Response(null, { status: 400 });
+  const subscription = type.startsWith("subscription.") ? resourceId : data.subscription_id ?? fields(data.subscription).id;
+  const id = identifier(subscription ?? resourceId);
+  if (!id) return new Response(null, { status: 400 });
+  const key = `entitlement:${subscription ? "subscription" : "order"}:${id}`;
+  const meta = fields(data.metadata);
+  const timestamp = date(event.timestamp ?? data.modified_at);
+  try {
+    const result = await env.POLAR_BILLING.getByName(key).apply({
+      key, delivery: auth.id, reason: type, tier: active ? tier : "free", expiresAt,
+      timestamp: Number.isFinite(timestamp) ? timestamp : auth.time,
+      orderId: type.startsWith("order.") ? resourceId : undefined,
+      customerId: identifier(data.customer_id ?? fields(data.customer).id),
+      workspaceId: identifier(meta.workspace_id ?? meta.monday_account_id)
+    });
+    if (result === "activated") {
+      emitOps(ctx, undefined, { app: OPS_APP, kind: "funnel", stage: "checkout_paid",
+        route: "/api/webhooks/polar", context: tier });
+    }
+    return Response.json({ result });
+  } catch {
+    return new Response(null, { status: 503 });
+  }
+}

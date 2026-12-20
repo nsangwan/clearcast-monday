@@ -34,7 +34,10 @@ export interface SendEmailBinding {
   }): Promise<unknown>;
 }
 
-export type ConversionBindings = Omit<Env, "INTAKE_EMAIL" | "INTAKE_LIMIT" | "INTENT_LIMIT"> & {
+export type ConversionBindings = Omit<Env,
+  "INTAKE_EMAIL" | "INTAKE_LIMIT" | "INTENT_LIMIT" |
+  "POLAR_CHECKOUT_PRO_URL" | "POLAR_CHECKOUT_ENTERPRISE_URL"
+> & {
   INTAKE_EMAIL?: SendEmailBinding;
   INTAKE_LIMIT?: RateLimitBinding;
   INTENT_LIMIT?: RateLimitBinding;
