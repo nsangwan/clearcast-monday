@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { emitOps, OPS_APP } from "./opsTelemetry";
+import { sendCheckoutPaid } from "./opsTelemetry";
 
 const limit = 256 * 1024;
 const utf8 = new TextEncoder();
@@ -41,7 +41,7 @@ async function authenticate(headers: Headers, body: Uint8Array, secret?: string)
   try {
     const raw = secret.startsWith("whsec_") ? decode(secret.slice(6)) : utf8.encode(secret);
     const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-    for (const token of signatures.split(" ")) {
+    for (const token of signatures.split(/\s+/)) {
       if (!/^v1,[A-Za-z0-9+/]{43}=$/.test(token)) continue;
       const signature = token.slice(3);
       if (btoa(atob(signature)) !== signature) continue;
@@ -65,6 +65,8 @@ type Change = {
   orderCreatedAt?: number;
   reason: string;
 };
+
+type Payment = { orderId: string; tier: "pro" | "enterprise"; attempts: number };
 
 export class PolarBilling extends DurableObject<Env> {
   async tier() {
@@ -134,7 +136,35 @@ export class PolarBilling extends DurableObject<Env> {
     });
   }
 
+  // Dedicated per-order objects keep retries separate from subscription expiry.
+  async enqueuePayment(orderId: string, tier: Payment["tier"]) {
+    await this.ctx.storage.transaction(async tx => {
+      if (await tx.get("payment")) return;
+      await tx.put<Payment>("payment", { orderId, tier, attempts: 0 });
+      await tx.setAlarm(Date.now() + 5000);
+    });
+  }
+
   async alarm() {
+    const storage = this.ctx.storage;
+    const payment = await storage.get<Payment | "sent">("payment");
+    if (payment === "sent") return;
+    if (payment) {
+      // Arm the next attempt before network I/O, including for interrupted sends.
+      await storage.transaction(async tx => {
+        const delay = Math.min(3600, 30 * 2 ** Math.min(payment.attempts, 7));
+        await tx.setAlarm(Date.now() + delay * 1000);
+        await tx.put("payment", { ...payment, attempts: payment.attempts + 1 });
+      });
+      if (await sendCheckoutPaid(payment.orderId, payment.tier)) {
+        await storage.transaction(async tx => {
+          await tx.put("payment", "sent");
+          await tx.deleteAlarm();
+        });
+      }
+      return;
+    }
+
     await this.ctx.blockConcurrencyWhile(async () => {
       const current = await this.ctx.storage.get<Change>("current");
       if (!current?.expiresAt || current.expiresAt > Date.now()) return;
@@ -159,7 +189,7 @@ function date(value: unknown) {
   return typeof value === "string" ? Date.parse(value) : NaN;
 }
 
-export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_SECRET?: string }, ctx: ExecutionContext) {
+export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_SECRET?: string }) {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
   const body = await readBody(request);
   if (!body) return new Response(null, { status: 413 });
@@ -174,8 +204,9 @@ export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_S
   }
   const type = event.type;
   const data = fields(event.data);
-  const product = identifier(data.product_id ?? fields(data.product).id);
-  if (fields(data.product).id !== undefined && fields(data.product).id !== product) {
+  const nestedProduct = fields(data.product).id;
+  const product = identifier(data.product_id ?? nestedProduct);
+  if (nestedProduct !== undefined && nestedProduct !== product) {
     return Response.json({ result: "ignored" });
   }
   const tier = product && product === env.POLAR_PRODUCT_PRO_ID ? "pro"
@@ -234,7 +265,7 @@ export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_S
   const timestamp = Number.isFinite(modified) ? modified : date(event.timestamp);
   if (!Number.isFinite(timestamp)) return new Response(null, { status: 400 });
   try {
-    const result = await env.POLAR_BILLING.getByName(key).apply({
+    const grant = env.POLAR_BILLING.getByName(key).apply({
       key, delivery: auth.id, reason: type, tier: active ? tier : "free", expiresAt,
       timestamp,
       orderId: type.startsWith("order.") ? resourceId : undefined,
@@ -242,11 +273,15 @@ export async function handlePolar(request: Request, env: Env & { POLAR_WEBHOOK_S
       customerId: identifier(data.customer_id ?? fields(data.customer).id),
       workspaceId: identifier(meta.workspace_id ?? meta.monday_account_id)
     });
-    if (result === "activated") {
-      emitOps(ctx, undefined, { app: OPS_APP, kind: "funnel", stage: "checkout_paid",
-        route: "/api/webhooks/polar", context: tier });
+    const payment = active && type.startsWith("order.")
+      ? env.POLAR_BILLING.getByName(`checkout_paid:${resourceId}`).enqueuePayment(resourceId, tier)
+      : undefined;
+    // Both writes must finish, even if one fails. Redelivery can safely repair either.
+    const [entitlement, queued] = await Promise.allSettled([grant, payment]);
+    if (entitlement.status === "rejected" || queued.status === "rejected") {
+      return new Response(null, { status: 503 });
     }
-    return Response.json({ result });
+    return Response.json({ result: entitlement.value });
   } catch {
     return new Response(null, { status: 503 });
   }

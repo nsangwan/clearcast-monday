@@ -877,6 +877,7 @@ export async function handleMcpPostJsonRpc(
             message: `Invalid params: 'prompt' must be a non-empty string between ${MIN_PROMPT_LENGTH} and ${MAX_PROMPT_LENGTH} characters.`,
             data: {
               isError: true,
+              _meta,
               repairHint: {
                 rule: "MCP_INVALID_PROMPT",
                 recommendedAction:

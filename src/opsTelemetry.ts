@@ -15,7 +15,7 @@ export type OpsEventPayload =
   | {
       app: string;
       kind: "funnel";
-      stage: "pageview" | "sample_run" | "real_run" | "mcp_call" | "upgrade_click" | "lead_intent" | "checkout_paid";
+      stage: "pageview" | "sample_run" | "real_run" | "mcp_call" | "upgrade_click" | "lead_intent";
       route: string;
       context?: string;
     }
@@ -265,5 +265,27 @@ export function emitOps(
     } catch {
       // Ignore synthetic test execution contexts
     }
+  }
+}
+
+// Payment delivery is retried by PolarBilling. Never forward request attribution.
+export async function sendCheckoutPaid(orderId: string, tier: "pro" | "enterprise"): Promise<boolean> {
+  try {
+    const response = await fetch(OPS_INGEST_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": `${OPS_APP}:checkout_paid:${orderId}`
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        app: OPS_APP, kind: "funnel", stage: "checkout_paid", isBot: false,
+        route: "/api/webhooks/polar", context: tier
+      })
+    });
+    return response.ok;
+  } catch {
+    return false;
   }
 }

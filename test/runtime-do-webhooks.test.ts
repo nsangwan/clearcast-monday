@@ -359,7 +359,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     expect(compileJson.dryRun.totalCellMutations).toBeGreaterThan(0);
   });
 
-  it("allows https://ops.pistacks.com in CSP, embeds /beacon.js + data-ops-report, and emits funnel & verifier_fail telemetry", async () => {
+  it("allows https://ops.pistacks.com in CSP, embeds /beacon.js + data-ops-report, and rejects short prompts before telemetry", async () => {
     const studioRes = await exports.default.fetch("https://clearcast-monday.example.com/board-view");
     const csp = studioRes.headers.get("Content-Security-Policy") ?? "";
     expect(csp).toContain("script-src 'self' 'unsafe-inline' https://ops.pistacks.com");
@@ -393,7 +393,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
             "Content-Type": "application/json",
             "x-ops-telemetry-test": "1"
           },
-          body: JSON.stringify({ prompt: "x" })
+          body: JSON.stringify({ prompt: "   abc  " })
         }),
         env,
         ctx
@@ -401,30 +401,13 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
       expect(shortRes.status).toBe(400);
       await waitOnExecutionContext(ctx);
 
-      expect(captured).toContainEqual(
-        expect.objectContaining({
-          app: "clearcast-monday",
-          kind: "funnel",
-          stage: "real_run",
-          route: "/api/v1/compile"
-        })
-      );
-      expect(captured).toContainEqual(
-        expect.objectContaining({
-          app: "clearcast-monday",
-          kind: "friction",
-          route: "/api/v1/compile",
-          category: "verifier_fail",
-          rule: "PROMPT_TOO_SHORT"
-        })
-      );
-      expect(sentryEnvelopes).toHaveLength(1);
-      const sentryPayload = JSON.parse(sentryEnvelopes[0]!.split("\n")[2]!);
-      expect(sentryPayload.level).toBe("warning");
-      expect(sentryPayload.tags).toMatchObject({
-        app: "clearcast-monday",
-        rule: "PROMPT_TOO_SHORT"
+      expect(await shortRes.json()).toMatchObject({
+        error: expect.any(String), code: -32602,
+        repairHint: { rule: "PROMPT_TOO_SHORT", minimalValidExample: { prompt: expect.any(String) } },
+        _meta: { upgrade: { pro: { checkoutUrl: env.POLAR_CHECKOUT_PRO_URL } } }
       });
+      expect(captured).toEqual([]);
+      expect(sentryEnvelopes).toEqual([]);
     } finally {
       spy.mockRestore();
     }

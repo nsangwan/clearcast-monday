@@ -32,6 +32,7 @@ import {
   resolveCheckoutConfig
 } from "./conversion";
 import {
+  buildUpgradeMetadata,
   handleMcpGetDiscovery,
   handleMcpOptions,
   handleMcpPostJsonRpc,
@@ -379,7 +380,18 @@ const router = {
       // Compile + Static Verifier + 10-Item Dry-Run Diff: POST /api/v1/compile
       if (request.method === "POST" && pathname === "/api/v1/compile") {
         const body = await parseJsonOrFormBody(request);
-        const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+        const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
+        if (prompt.length < 4) {
+          const error = "Provide a plain-English formula instruction (at least 4 characters) describing which monday.com columns to compute and mutate.";
+          return jsonResponse({
+            error, code: -32602,
+            repairHint: {
+              rule: "PROMPT_TOO_SHORT", recommendedAction: error,
+              minimalValidExample: { prompt: "Sum subitem costs into Total Burn" }
+            },
+            _meta: { tier, upgrade: buildUpgradeMetadata(env) }
+          }, 400);
+        }
         const telemetry = resolveCompileTelemetryStage({
           runMode: body.runMode,
           presetId: body.presetId,
@@ -392,24 +404,6 @@ const router = {
           route: pathname,
           context: telemetry.context
         });
-        if (prompt.length < 4) {
-          emitOps(ctx, request, {
-            app: OPS_APP,
-            kind: "friction",
-            route: pathname,
-            category: "verifier_fail",
-            rule: "PROMPT_TOO_SHORT",
-            message: "Formula instruction shorter than 4 characters."
-          });
-          return jsonResponse(
-            {
-              error:
-                "Provide a plain-English formula instruction (at least 4 characters) describing which monday.com columns to compute and mutate."
-            },
-            400
-          );
-        }
-
         const boardId = sanitizeBoardId(
           typeof body.boardId === "string" ? body.boardId : DEFAULT_SANDBOX_BOARD_ID
         );
@@ -735,7 +729,7 @@ const router = {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (new URL(request.url).pathname === "/api/webhooks/polar") {
-      return handlePolar(request, env, ctx);
+      return handlePolar(request, env);
     }
     const isHead = request.method === "HEAD";
     const routedRequest = isHead ? new Request(request, { method: "GET" }) : request;

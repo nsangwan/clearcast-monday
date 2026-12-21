@@ -401,6 +401,9 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
         };
       };
     };
+    expect(rpcPrompt.error.data).toMatchObject({
+      _meta: { upgrade: rpcPrompt.error.data.upgrade }
+    });
     expect(rpcPrompt.error.code).toBe(-32602);
     expect(rpcPrompt.error.data.isError).toBe(true);
     expect(rpcPrompt.error.data.repairHint.rule).toBe("MCP_INVALID_PROMPT");

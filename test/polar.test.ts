@@ -1,7 +1,12 @@
 import { env } from "cloudflare:workers";
-import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { describe, expect, it, vi } from "vitest";
+import { runDurableObjectAlarm, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
+
+beforeEach(() => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 202 }));
+});
+afterEach(() => { vi.restoreAllMocks(); });
 
 const url = "https://clearcast.example/api/webhooks/polar";
 const secret = "test-key-for-polar";
@@ -15,10 +20,10 @@ async function send(request: Request, bindings: Env = configured) {
   return response;
 }
 
-async function signed(type: string, data: object, offset = 0, timestamp = new Date().toISOString()) {
+async function signed(type: string, data: object, offset: number | string = 0, timestamp = new Date().toISOString()) {
   const body = JSON.stringify({ type, timestamp, data: { product_id, ...data } });
   const id = crypto.randomUUID();
-  const time = Math.floor(Date.now() / 1000) + offset;
+  const time = typeof offset === "string" ? offset : Math.floor(Date.now() / 1000) + offset;
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = await crypto.subtle.sign("HMAC", key, encoder.encode(`${id}.${time}.${body}`));
@@ -242,4 +247,92 @@ it("keeps a renewal active when an older invoice is refunded later", async () =>
   await send(await signed("subscription.canceled", { id: subscription_id }, 0, "2025-02-03"));
   await send(await signed("order.paid", renewal, 0, "2025-02-04"));
   expect(await state(subscription_id)).toMatchObject({ tier: "free" });
+});
+
+function payment(id: string) {
+  return env.POLAR_BILLING.getByName("checkout_paid:" + id);
+}
+
+describe("Polar payment reporting", () => {
+  it.each(["", "123", "1e9", "1234567890.0", "invalid"])("rejects missing or malformed timestamp %s", async time => {
+    const request = await signed("order.paid", { id: "malformed" }, time);
+    if (!time) request.headers.delete("webhook-timestamp");
+    expect((await send(request)).status).toBe(401);
+    expect(await runDurableObjectAlarm(payment("malformed"))).toBe(false);
+  });
+
+  it.each([-300, 300])("accepts the timestamp boundary %i and multiple signatures", async offset => {
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const request = await signed("unknown", {}, offset);
+    const mac = request.headers.get("webhook-signature")!.split(" ")[1];
+    request.headers.set("webhook-signature", "v1," + btoa("x".repeat(32)) + "\t" + mac);
+    expect((await send(request)).status).toBe(200);
+  });
+
+  it("acknowledges foreign, conflicting and unhandled events without side effects", async () => {
+    const id = "ignored";
+    for (const [type, data] of [
+      ["order.paid", { product_id: "other" }],
+      ["order.paid", { product_id: "other", product: { id: product_id } }],
+      ["order.paid", { product: { id: env.POLAR_PRODUCT_ENTERPRISE_ID } }],
+      ["subscription.active", { product: { id: "other" } }],
+      ["order.created", { paid: false }],
+      ["order.updated", {}]
+    ] as const) {
+      const response = await send(await signed(type, { id, ...data }));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ result: "ignored" });
+    }
+    expect(await state(id)).toBeNull();
+    expect(await state(id, "order")).toBeNull();
+    expect(await runDurableObjectAlarm(payment(id))).toBe(false);
+  });
+
+  it("counts each order once across concurrent deliveries, active subscriptions and renewals", async () => {
+    const subscription_id = "recurring";
+    await send(await signed("subscription.active", { id: subscription_id }));
+    expect(await runDurableObjectAlarm(payment(subscription_id))).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    for (const id of ["initial", "renewed"]) {
+      const data = { id, subscription_id, product_id: undefined, product: { id: env.POLAR_PRODUCT_ENTERPRISE_ID } };
+      const requests = await Promise.all([signed("order.paid", data), signed("order.created", { ...data, paid: true })]);
+      for (const request of requests) {
+        request.headers.set("User-Agent", "curl/8");
+        request.headers.set("X-PiStack-Internal", "1");
+      }
+      expect((await Promise.all(requests.map(request => send(request)))).map(r => r.status)).toEqual([200, 200]);
+      expect(await runDurableObjectAlarm(payment(id))).toBe(true);
+      expect(fetch).toHaveBeenLastCalledWith("https://ops.pistacks.com/v1/ingest", expect.objectContaining({
+        method: "POST", redirect: "manual",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": "clearcast-monday:checkout_paid:" + id }
+      }));
+      expect(JSON.parse(String(vi.mocked(fetch).mock.lastCall?.[1]?.body))).toEqual({
+        app: "clearcast-monday", kind: "funnel", stage: "checkout_paid", isBot: false,
+        route: "/api/webhooks/polar", context: "enterprise"
+      });
+      await send(await signed("order.paid", data));
+      expect(await runDurableObjectAlarm(payment(id))).toBe(false);
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await state(subscription_id)).toMatchObject({ tier: "enterprise" });
+  });
+
+  it("recovers from network errors and non-2xx responses without regranting or depending on a grant", async () => {
+    const id = "retry";
+    await send(await signed("order.refunded", { id }));
+    expect(await runDurableObjectAlarm(payment(id))).toBe(false);
+    expect(await (await send(await signed("order.paid", { id }))).json()).toEqual({ result: "ignored" });
+    const ops = vi.mocked(fetch);
+    ops.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      expect(await runDurableObjectAlarm(payment(id))).toBe(true);
+    }
+    expect(await runDurableObjectAlarm(payment(id))).toBe(false);
+    expect(ops).toHaveBeenCalledTimes(3);
+    for (const [, init] of ops.mock.calls) {
+      expect(new Headers(init?.headers).get("Idempotency-Key")).toBe("clearcast-monday:checkout_paid:retry");
+    }
+    expect(await state(id, "order")).toMatchObject({ tier: "free" });
+  });
 });
