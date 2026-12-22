@@ -1,3 +1,4 @@
+import { captureRun, priceFeedback } from "./evals";
 import mondayManifest from "../monday-app-manifest.json";
 import type {
   BoardSchema,
@@ -104,6 +105,8 @@ const router = {
     const { pathname } = url;
 
     try {
+      if (pathname === "/api/price-feedback") return priceFeedback(request, env);
+
       if (pathname === "/checkout/pro" || pathname === "/checkout/enterprise") {
         if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
         const checkout = resolveCheckoutConfig(env).checkout;
@@ -429,6 +432,7 @@ const router = {
           tokenLimit
         });
 
+        captureRun(ctx, request, env, "/api/v1/compile", body, compiled);
         if (!compiled.verification.valid) {
           const firstDiag =
             compiled.verification.diagnostics.find((d) => d.severity === "error") ??

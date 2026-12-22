@@ -1,3 +1,5 @@
+import { readBoundedBody } from "./body";
+import { captureRun } from "./evals";
 import { monthlyTokens, type Tier } from "./receipt";
 import type { BoardSchema, MondayBoardItem, MondayChildRow, MondayColumnSchema, MondayColumnType } from "./ast/types";
 import { runTenItemDryRun } from "./compiler/dry-run";
@@ -315,31 +317,6 @@ export function handleMcpOptions(): Response {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-async function readBoundedBody(request: Request, maxBytes: number): Promise<string | null> {
-  const declared = Number(request.headers.get("Content-Length"));
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    return null;
-  }
-  const buffer = new Uint8Array(maxBytes);
-  let offset = 0;
-  const reader = request.body?.getReader();
-  if (reader) {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (offset + value.length > maxBytes) {
-        await reader.cancel();
-        return null;
-      }
-      buffer.set(value, offset);
-      offset += value.length;
-    }
-  }
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
-    buffer.subarray(0, offset)
-  );
 }
 
 function validateColumnArray(
@@ -1007,6 +984,7 @@ export async function handleMcpPostJsonRpc(
           upgrade
         };
 
+        if (ctx && env) captureRun(ctx, request, env, "/mcp", rawArgs, structured);
         return success(structured);
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);

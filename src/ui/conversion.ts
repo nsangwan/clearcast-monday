@@ -204,7 +204,7 @@ export function renderPostCompileProCardHtml(
       rel="noopener noreferrer"
       data-intent-source="post-compile-polar"
       data-intent-tier="pro"
-    >Upgrade to ClearCast Pro ($39/mo via Polar)</a>`
+    >Upgrade to ClearCast Pro ($19/mo via Polar)</a>`
       : `<a
       id="post-compile-polar-cta"
       class="btn btn-primary pro-upgrade-cta"
@@ -214,7 +214,7 @@ export function renderPostCompileProCardHtml(
       data-intent-source="post-compile-polar"
       data-intent-tier="pro"
       hidden
-    >Upgrade to ClearCast Pro ($39/mo via Polar)</a>`;
+    >Upgrade to ClearCast Pro ($19/mo via Polar)</a>`;
 
     const primaryPricingClass = polarUrl ? "btn btn-secondary" : "btn btn-primary pro-upgrade-cta";
 

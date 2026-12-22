@@ -1,3 +1,4 @@
+import { feedbackForm, feedbackScript, retentionNotice } from "./feedback";
 import { CLEARCAST_BASE_URL, SUPPORT_EMAIL } from "./marketplace";
 import type { BoardSchema } from "../ast/types";
 import type { CheckoutConfigResponse } from "../conversion";
@@ -219,7 +220,7 @@ export function renderStudioPage(opts: {
           rel="noopener noreferrer"
           data-intent-source="standalone-upgrade-card"
           data-intent-tier="pro"${polarProUrl ? "" : " hidden"}
-        >Upgrade to ClearCast Pro ($39/mo via Polar)</a>
+        >Upgrade to ClearCast Pro ($19/mo via Polar)</a>
         <button
           type="button"
           id="btn-standalone-wise-invoice"
@@ -236,6 +237,7 @@ export function renderStudioPage(opts: {
           data-intent-tier="pro"
         >Compare Free, Team, Pro &amp; Enterprise Plans</a>
       </div>
+      ${feedbackForm}
     </section>
 
     <dialog id="wise-invoice-dialog" class="wise-dialog" aria-labelledby="wise-dialog-title">
@@ -265,7 +267,7 @@ export function renderStudioPage(opts: {
           <div class="form-group">
             <label for="wise-plan">Plan to invoice</label>
             <select id="wise-plan" name="plan">
-              <option value="pro">ClearCast Pro — $39/mo (up to 50 users)</option>
+              <option value="pro">ClearCast Pro — $19/mo</option>
               <option value="enterprise">ClearCast Enterprise — $79/mo (unlimited users)</option>
               <option value="team">ClearCast Team — $19/mo (up to 15 users)</option>
             </select>
@@ -290,6 +292,7 @@ export function renderStudioPage(opts: {
         </div>
         <div id="wise-invoice-status" class="wise-invoice-status" role="status" aria-live="polite"></div>
       </form>
+      ${feedbackForm}
     </dialog>`
     : "";
 
@@ -396,6 +399,7 @@ export function renderStudioPage(opts: {
                   </button>
                 </div>
               </form>
+              <p class="field-hint">${retentionNotice}</p>
 
               <hr style="border: 0; border-block-start: 1px solid var(--border); margin-block: 1.35rem;">
 
@@ -452,6 +456,7 @@ export function renderStudioPage(opts: {
             <div id="dryrun-warnings"></div>
             <div id="post-compile-pro-container" hidden>
               ${renderPostCompileProCardHtml(buildPostCompileProCardModel(), isStandalone ? { standalone: true, polarCheckoutUrl: polarProUrl } : undefined)}
+              ${feedbackForm}
             </div>
             <div id="dryrun-empty" class="banner banner-info">
               <strong>No Dry-Run Diff Generated Yet:</strong> Click <em>Compile Formula &amp; Run 10-Item Dry-Run Diff</em> above (or choose one of the 12 verified monday.com recipes in Tab 2) to inspect exact Before → After cell values, zero-division guards, and multi-currency conversions across 10 items before activating your rule.
@@ -1106,6 +1111,7 @@ ${
             boardId: boardIdInput.value,
             prompt: promptText,
             previousAst: previousAst || undefined,
+            internal: navigator.webdriver || /[?&](qa|internal|preview|demo|sample|example|test)=/i.test(location.search),
             runMode: options.runMode || "real",
             presetId: options.presetId || undefined
           })
@@ -1457,6 +1463,7 @@ ${
     refreshBoardRuntime();
   </script>
   <script defer src="https://ops.pistacks.com/beacon.js" data-app="clearcast-monday"></script>
+  ${feedbackScript}
 </body>
 </html>`;
 }

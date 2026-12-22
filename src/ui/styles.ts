@@ -298,6 +298,11 @@ select:focus-visible,
   align-items: start;
 }
 
+.studio-grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 980px) {
   .studio-grid {
     grid-template-columns: 1fr;
@@ -335,6 +340,34 @@ select:focus-visible,
   font-size: 0.95rem;
   color: var(--text);
 }
+
+.price-feedback {
+  margin-top: 1rem;
+  font-size: .9rem;
+  max-width: 32rem;
+  color: var(--text-muted);
+}
+.price-feedback summary {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  list-style: none;
+}
+.price-feedback summary::-webkit-details-marker { display: none; }
+.price-feedback summary:hover { color: var(--accent-hover); }
+.price-feedback form {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+.price-feedback label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--text);
+}
+.price-feedback button { justify-self: start; }
+.price-feedback [role=status]:empty { display: none; }
 
 .field-hint {
   font-size: 0.85rem;

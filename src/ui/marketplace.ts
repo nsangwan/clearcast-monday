@@ -1,3 +1,4 @@
+import { feedbackForm } from "./feedback";
 /**
  * monday.com Marketplace Native Pricing, Self-Playing HTML5/CSS Demo Walkthrough,
  * and Crawler/LLM Discovery Routes for ClearCast (App ID 13051718).
@@ -66,6 +67,7 @@ export function renderPricingBodyHtml(): string {
       </table>
     </div>
 
+    ${feedbackForm}
     <h2>Why Teams Choose Native monday.com Billing on ClearCast</h2>
     <ul>
       <li><strong>No External Checkout Redirects:</strong> Manage seats and billing directly through your existing monday.com account administrator settings.</li>

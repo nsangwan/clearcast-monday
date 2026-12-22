@@ -1,3 +1,4 @@
+import { feedbackScript, retentionNotice } from "./feedback";
 import { CLEARCAST_BASE_URL, renderDemoVideoBodyHtml, renderPricingBodyHtml, SUPPORT_EMAIL } from "./marketplace";
 import { CLEARCAST_STYLES, escapeHtml } from "./styles";
 import { renderFooter, renderNavHeader } from "./studio-page";
@@ -89,6 +90,7 @@ export function renderPrivacyPage(): string {
     bodyHtml: `
       <span class="pill pill-success">Effective Date: December 12, 2026</span>
       <h1>Privacy Policy — ClearCast for monday.com</h1>
+      <p>${retentionNotice}</p>
       <p>ClearCast Systems (“ClearCast”, “we”, “our”) builds deterministic formula and cross-board rollup automation infrastructure for monday.com workspaces. This Privacy Policy explains exactly what data ClearCast accesses, how it is isolated, and why live webhook executions never send your item rows to third-party AI providers.</p>
 
       <h2>1. Data Accessed via monday.com Scopes</h2>
@@ -174,7 +176,7 @@ export function renderPricingPage(): string {
     activePath: "/pricing",
     description:
       "ClearCast native monday.com Marketplace seat-tier pricing ($0 Free, $19 Team, $39 Pro, $79 Enterprise) with zero external checkout links and zero-token live webhooks.",
-    bodyHtml: renderPricingBodyHtml()
+    bodyHtml: renderPricingBodyHtml() + feedbackScript
   });
 }
 
