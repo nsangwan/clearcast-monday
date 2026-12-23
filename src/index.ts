@@ -87,7 +87,7 @@ function readOptionalSigningSecret(env: Env): string | undefined {
 
 async function parseJsonOrFormBody(
   request: Request
-): Promise<Record<string, unknown>> {
+): Promise<Record<string, unknown> | null> {
   const contentType = request.headers.get("content-type") ?? "";
   if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {
     const fd = await request.formData();
@@ -99,7 +99,8 @@ async function parseJsonOrFormBody(
     }
     return out;
   }
-  return (await request.json()) as Record<string, unknown>;
+  const body = await request.json<Record<string, unknown> | null>();
+  return body !== null && typeof body === "object" && !Array.isArray(body) ? body : null;
 }
 
 // A receipt changes quota, never board ownership. Only a board-scoped grant
@@ -402,12 +403,12 @@ const router = {
       // Compile + Static Verifier + 10-Item Dry-Run Diff: POST /api/v1/compile
       if (request.method === "POST" && pathname === "/api/v1/compile") {
         const invalid = (rule: string, error: string, status = 400) => jsonResponse({
-          error, code: -32602,
+          error, message: error, code: -32602,
           repairHint: { rule, recommendedAction: error,
             minimalValidExample: { prompt: "Sum subitem costs into Total Burn" } },
           _meta: { tier, upgrade: buildUpgradeMetadata(env) }
         }, status);
-        let body: Record<string, unknown>;
+        let body: Record<string, unknown> | null;
         try {
           const raw = await readBoundedBody(request, 256 * 1024);
           if (raw === null) return invalid("BODY_TOO_LARGE", "Reduce the request to 256 KiB or less.", 413);
@@ -417,7 +418,8 @@ const router = {
         } catch {
           return invalid("INVALID_BODY", "Send valid JSON or form data with a top-level prompt.");
         }
-        const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
+        if (!body) return invalid("INVALID_BODY", "Send a JSON object with a top-level prompt field.");
+        const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
         if (prompt.length < 4) return invalid("PROMPT_TOO_SHORT",
           "Provide a plain-English formula instruction (at least 4 characters) in the top-level prompt field.");
         if (prompt.length > MAX_PROMPT_LENGTH) return invalid("PROMPT_TOO_LONG",
@@ -432,18 +434,6 @@ const router = {
             !/^[a-zA-Z0-9_-]{1,64}$/.test(body.boardId))) {
           return invalid("INVALID_BOARD", "Use a board ID of 1–64 letters, digits, underscores or dashes.");
         }
-        const telemetry = resolveCompileTelemetryStage({
-          runMode: body.runMode,
-          presetId: body.presetId,
-          prompt
-        });
-        emitOps(ctx, request, {
-          app: OPS_APP,
-          kind: "funnel",
-          stage: telemetry.stage,
-          route: pathname,
-          context: telemetry.context
-        });
         const boardId = sanitizeBoardId(
           typeof body.boardId === "string" ? body.boardId : DEFAULT_SANDBOX_BOARD_ID
         );
@@ -461,6 +451,18 @@ const router = {
             return invalid("INVALID_AST", "Omit previousAst or supply a verified recipe for this board.");
           }
         }
+        const telemetry = resolveCompileTelemetryStage({
+          runMode: body.runMode,
+          presetId: body.presetId,
+          prompt
+        });
+        emitOps(ctx, request, {
+          app: OPS_APP,
+          kind: "funnel",
+          stage: telemetry.stage,
+          route: pathname,
+          context: telemetry.context
+        });
         const compiled = await stub.compilePromptOnBoard({
           boardId,
           prompt,

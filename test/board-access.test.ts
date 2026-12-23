@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { promptProblem } from "../src/mcp";
 import { compileNaturalLanguagePattern } from "../src/compiler/pattern-compiler";
 import worker from "../src/index";
@@ -64,12 +64,38 @@ describe("Messy compile inputs", () => {
     expect(compileNaturalLanguagePattern(count + " and flag SLA breaches", DEFAULT_SANDBOX_SCHEMA)
       .actions).toHaveLength(2);
   });
-  it.each(["{", "{}", "null", ...[
+  const prompt = "Sum subitem costs into Total Burn";
+  it.each([
+    ["{bad", "INVALID_BODY"],
+    ["null", "INVALID_BODY"],
+    ["[]", "INVALID_BODY"],
+    ["{}", "PROMPT_TOO_SHORT"],
+    [JSON.stringify({ prompt, schema: {} }), "INVALID_SCHEMA"],
+    [JSON.stringify({ prompt, items: [null] }), "INVALID_ITEMS"],
+    [JSON.stringify({ prompt, items: [{ id: "1", name: "Row", values: null }] }), "INVALID_ITEMS"],
+    [JSON.stringify({ prompt: "Change threshold to 75%", previousAst: {} }), "INVALID_AST"]
+  ] as const)("rejects %s as %s without reporting a run or crash", async (body, rule) => {
+    // Force telemetry on despite Vitest, intercepting both Ops and Sentry locally.
+    const outbound = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+    try {
+      const response = await call("/api/v1/compile", { "x-ops-telemetry-test": "1" }, body);
+      expect(response.status).toBe(400);
+      expect(response.headers.get("Content-Type")).toContain("application/json");
+      expect(outbound).not.toHaveBeenCalled();
+      expect(await response.json()).toMatchObject({
+        code: -32602, error: expect.any(String), message: expect.stringMatching(/\S/),
+        repairHint: { rule, recommendedAction: expect.stringMatching(/\S/), minimalValidExample: { prompt } }
+      });
+    } finally {
+      outbound.mockRestore();
+    }
+  });
+
+  it.each([
     { prompt: "x".repeat(4001) }, { prompt: "XLOOKUP({SKU},A,B)" },
     { prompt: "Multiply {Deal Value by {Win Probability}" },
     { prompt: "Parse currency strings €1.234,56" }, { prompt: "SWITCH({Stage},1,2)" },
-    { prompt: "Sum costs", schema: {} }, { prompt: "Sum costs", items: [null] }
-  ].map(value => JSON.stringify(value))])("rejects invalid input #%#", async body => {
+  ].map(value => JSON.stringify(value)))("rejects invalid input #%#", async body => {
     const response = await call("/api/v1/compile", {}, body);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: -32602, repairHint: { recommendedAction: expect.any(String) } });
