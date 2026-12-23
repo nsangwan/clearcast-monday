@@ -33,7 +33,7 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
     ).text();
 
     for (const html of [landingHtml, boardViewHtml]) {
-      expect(html).toContain("AST-verified monday.com formulas");
+      expect(html).toContain("schema-verified monday.com formulas");
       expect(html).toContain("0 monday AI credits");
       expect(html).toContain("1-Click Live Formula Presets");
 

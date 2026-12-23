@@ -7,9 +7,9 @@ export const MIN_PROMPT_LENGTH = 4;
 export const CLEARCAST_PRO_PRICING_PATH = "/pricing";
 
 export const CLEARCAST_PRO_DELIVERABLES = [
-  "Unlimited deterministic formula compilations across unlimited monday.com boards",
-  "Included Cloudflare Workers AI compiler (0 monday AI credits consumed)",
-  "Verifiable AST dry-run preview & formula audit history"
+  "Unlimited plain-English formula builds across unlimited monday.com boards",
+  "0 monday.com AI credits consumed during setup or live column updates",
+  "10-item Before -> After preview & column-rename protection"
 ] as const;
 
 export interface FormulaPreset {
