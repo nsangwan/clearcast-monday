@@ -1,0 +1,80 @@
+import { env } from "cloudflare:workers";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { promptProblem } from "../src/mcp";
+import { compileNaturalLanguagePattern } from "../src/compiler/pattern-compiler";
+import worker from "../src/index";
+import { DEFAULT_SANDBOX_SCHEMA } from "../src/data/sandbox-board";
+import { createMondayWebhookJwt } from "../src/runtime/monday-auth";
+
+const secret = crypto.randomUUID();
+const bindings = { ...env, MONDAY_SIGNING_SECRET: secret };
+const path = "/api/v1/boards/123";
+async function call(route: string, headers = {}, body?: string) {
+  const ctx = createExecutionContext();
+  const response = await worker.fetch(new Request("https://clearcast.example" + route, {
+    method: body === undefined ? "GET" : "POST", body,
+    headers: { "content-type": "application/json", ...headers }
+  }), bindings, ctx);
+  await waitOnExecutionContext(ctx);
+  return response;
+}
+
+describe("Board storage boundaries", () => {
+  it("isolates Studio sessions, direct reads, writes and compile from webhook state", async () => {
+    const stub = env.FORMULA_BOARD_DO.getByName("123");
+    await stub.upsertBoardSchemaAndItems("123", { ...DEFAULT_SANDBOX_SCHEMA, boardName: "Private fixture" });
+    expect((await call(path)).status).toBe(401);
+    expect((await call(path + "/schema", {}, "{}")).status).toBe(401);
+    expect((await call(path + "/schema-drift", {}, "{}")).status).toBe(401);
+    expect((await call("/api/v1/compile", {}, JSON.stringify({ boardId: "123", prompt: "Sum subitem costs" }))).status).toBe(401);
+    const page = await call("/board-view?boardId=123");
+    expect(await page.text()).not.toContain("Private fixture");
+    const cookie = page.headers.get("Set-Cookie")!.split(";")[0]!;
+    expect((await call(path + "/schema", { cookie }, JSON.stringify({
+      schema: { ...DEFAULT_SANDBOX_SCHEMA, boardName: "Session fixture" }
+    }))).status).toBe(200);
+    expect(await (await call(path, { cookie })).text()).toContain("Session fixture");
+    expect((await call(path + "/schema", { cookie }, JSON.stringify({
+      schema: DEFAULT_SANDBOX_SCHEMA, items: []
+    }))).status).toBe(200);
+    expect(await (await call(path, { cookie })).json()).toMatchObject({ items: [] });
+    const other = await call(path, { cookie: `__Host-cc-demo=${crypto.randomUUID()}` });
+    expect(await other.text()).not.toMatch(/Session fixture|Private fixture/);
+    expect((await stub.getBoardSnapshot("123")).schema.boardName).toBe("Private fixture");
+  });
+
+  it("accepts only an unexpired grant for this board and purpose", async () => {
+    const claims = { aud: "clearcast-board", boardId: "123", exp: Math.floor(Date.now()/1000) + 60 };
+    for (const change of [{ boardId: "124" }, { aud: "webhook" }, { exp: 0 }, { exp: undefined }]) {
+      const jwt = await createMondayWebhookJwt({ ...claims, ...change }, secret);
+      expect((await call(path, { "X-ClearCast-Board-JWT": jwt })).status).toBe(401);
+    }
+    const jwt = await createMondayWebhookJwt(claims, secret);
+    expect((await call(path, { "X-ClearCast-Board-JWT": jwt })).status).toBe(200);
+    expect((await call("/api/webhooks/monday", { Authorization: jwt }, '{"event":{"boardId":123}}')).status).toBe(401);
+  });
+});
+
+describe("Messy compile inputs", () => {
+  it("accepts switch as a verb and writes SLA status only when requested with a count", () => {
+    expect(promptProblem("Sum approved costs and switch Budget Health to At Risk")).toBeUndefined();
+    const count = "Count business days between Start Date and Target Date";
+    expect(compileNaturalLanguagePattern(count, DEFAULT_SANDBOX_SCHEMA).actions).toHaveLength(1);
+    expect(compileNaturalLanguagePattern(count + " and flag SLA breaches", DEFAULT_SANDBOX_SCHEMA)
+      .actions).toHaveLength(2);
+  });
+  it.each(["{", "{}", "null", ...[
+    { prompt: "x".repeat(4001) }, { prompt: "XLOOKUP({SKU},A,B)" },
+    { prompt: "Multiply {Deal Value by {Win Probability}" },
+    { prompt: "Parse currency strings €1.234,56" }, { prompt: "SWITCH({Stage},1,2)" },
+    { prompt: "Sum costs", schema: {} }, { prompt: "Sum costs", items: [null] }
+  ].map(value => JSON.stringify(value))])("rejects invalid input #%#", async body => {
+    const response = await call("/api/v1/compile", {}, body);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: -32602, repairHint: { recommendedAction: expect.any(String) } });
+  });
+  it("bounds the request before parsing", async () => {
+    expect((await call("/api/v1/compile", {}, "a".repeat(262145))).status).toBe(413);
+  });
+});

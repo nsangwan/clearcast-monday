@@ -243,7 +243,6 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
             "x-ops-telemetry-test": "1"
           },
           body: JSON.stringify({
-            boardId: "telemetry-preset-board",
             prompt: preset.prompt,
             runMode: "sample",
             presetId: preset.id
@@ -283,7 +282,6 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
             "x-ops-telemetry-test": "1"
           },
           body: JSON.stringify({
-            boardId: "telemetry-real-board",
             prompt: "Multiply Deal Value by Win Probability into Weighted Forecast",
             runMode: "real"
           })

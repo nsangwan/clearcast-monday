@@ -155,10 +155,11 @@ async function receipt(id: string, kind = "subscription") {
   return "Bearer " + message + "." + Array.from(new Uint8Array(signature), n => n.toString(16).padStart(2, "0")).join("");
 }
 
+const demoSession = crypto.randomUUID();
 function api(path: string, authorization?: string, payload?: object) {
   return send(new Request(new URL(path, url), {
     method: payload ? "POST" : "GET",
-    headers: { "Content-Type": "application/json", ...(authorization ? { authorization } : {}) },
+    headers: { "Content-Type": "application/json", cookie: `__Host-cc-demo=${demoSession}`, ...(authorization ? { authorization } : {}) },
     body: JSON.stringify(payload)
   }), billing);
 }
@@ -181,7 +182,7 @@ describe("Consumption of Polar receipts", () => {
     const id = "paid-board";
     const token = await receipt(id);
     const board = "/api/v1/boards/" + id;
-    const stub = env.FORMULA_BOARD_DO.getByName(id);
+    const stub = env.FORMULA_BOARD_DO.getByName(`demo:${demoSession}:${id}`);
     await stub.configureTokenLimit(250000, 60000);
     await send(await signed("order.paid", { id: "payment", subscription_id: id }));
     const result = await api("/api/v1/compile", token, { boardId: id, prompt: "Sum subitem costs" });

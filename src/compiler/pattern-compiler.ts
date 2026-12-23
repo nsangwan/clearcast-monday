@@ -457,7 +457,9 @@ export function compileNaturalLanguagePattern(
         }
       });
     }
-    if (slaStatusCol && targetCol) {
+    const daysOnly = /\b(?:count|calculate)\s+business days between\b/i.test(lower) &&
+      !/\b(?:status|breach(?:ed)?|overdue|due soon|within sla|flag|classify)\b/i.test(lower);
+    if (slaStatusCol && targetCol && !daysOnly) {
       const labels = slaStatusCol.labels ?? ["Within SLA", "Due Soon", "Breached"];
       const breachedLabel = labels.find((l) => /breach|risk|late/i.test(l)) ?? labels[labels.length - 1]!;
       const soonLabel = labels.find((l) => /soon|watch/i.test(l)) ?? labels[1] ?? labels[0]!;

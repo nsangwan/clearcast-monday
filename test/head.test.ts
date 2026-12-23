@@ -29,7 +29,7 @@ describe("HEAD requests", () => {
   it.each([
     "/", "/board-view", "/pricing", "/monday-pricing", "/demo-video", "/how-to-use",
     "/privacy", "/terms", "/support", "/robots.txt", "/sitemap.xml", "/llms.txt",
-    "/monday-app-manifest.json", "/api/health", "/api/v1/templates", "/api/v1/boards/head-test"
+    "/monday-app-manifest.json", "/api/health", "/api/v1/templates", "/api/v1/boards/monday-portfolio-2027"
   ])("matches GET headers and omits the body for %s", async (path) => {
     const get = await fetchRoute(path, "GET");
     const head = await fetchRoute(path, "HEAD");
@@ -37,6 +37,12 @@ describe("HEAD requests", () => {
     expect(get.status).toBe(200);
     expect(head.status).toBe(200);
     expect(head.headers.get("Allow")).toBe("GET, HEAD");
+    if (path === "/" || path === "/board-view") {
+      for (const response of [get, head]) {
+        expect(response.headers.get("Set-Cookie")).toContain("__Host-cc-demo=");
+        response.headers.delete("Set-Cookie");
+      }
+    }
     expect(Object.fromEntries(head.headers)).toEqual(Object.fromEntries(get.headers));
     expect(head.body).toBeNull();
     expect(await head.text()).toBe("");

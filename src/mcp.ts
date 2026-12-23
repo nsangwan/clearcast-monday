@@ -44,7 +44,7 @@ const VALID_COLUMN_TYPES = new Set<MondayColumnType>([
 ]);
 
 const MIN_PROMPT_LENGTH = 4;
-const MAX_PROMPT_LENGTH = 4000;
+export const MAX_PROMPT_LENGTH = 4000;
 const MAX_MCP_BODY_BYTES = 128 * 1024;
 const MAX_SCHEMA_COLUMNS = 100;
 const MAX_ITEMS_COUNT = 50;
@@ -389,7 +389,20 @@ function validateColumnArray(
   return { ok: true, columns };
 }
 
-function validateOptionalSchema(
+// The pattern engine produces recipe ASTs, not arbitrary spreadsheet formulas.
+export function promptProblem(prompt: string): string | undefined {
+  if (/\{\s*\}/.test(prompt) || /[{}]/.test(prompt.replace(/\{[^{}\n]+\}/g, ""))) {
+    return "Use one matching pair of braces per column, e.g. {Deal Value}.";
+  }
+  if (/\b(?:XLOOKUP|VLOOKUP|HLOOKUP|SWITCH)\s*\(/i.test(prompt)) {
+    return "This compiler cannot translate lookup or SWITCH calls. Use list_formula_templates for supported recipes.";
+  }
+  if (/\b(?:parse|extract|clean)\b.*\bcurrency\b|\bcurrency strings?\b/i.test(prompt)) {
+    return "Normalize currency strings to numeric amounts and separate currency codes before compiling a rollup.";
+  }
+}
+
+export function validateOptionalSchema(
   raw: unknown
 ): { ok: true; schema: BoardSchema } | { ok: false; reason: string } {
   if (raw === undefined) {
@@ -499,7 +512,7 @@ function validateChildRows(
   return { ok: true, rows };
 }
 
-function validateOptionalItems(
+export function validateOptionalItems(
   raw: unknown
 ): { ok: true; items: MondayBoardItem[] } | { ok: false; reason: string } {
   if (raw === undefined) {
@@ -870,6 +883,14 @@ export async function handleMcpPostJsonRpc(
         });
       }
 
+      const problem = promptProblem(prompt);
+      if (problem) return mcpJsonResponse({
+        jsonrpc: "2.0", id: rpcId,
+        error: { code: -32602, message: problem, data: {
+          isError: true, _meta, upgrade, repairHint: { rule: "UNSUPPORTED_FORMULA",
+            recommendedAction: problem, minimalValidExample: { prompt: "Sum subitem costs" } }
+        } }
+      });
       const schemaCheck = validateOptionalSchema(rawArgs.schema);
       if (!schemaCheck.ok) {
         return mcpJsonResponse({

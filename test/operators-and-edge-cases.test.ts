@@ -273,7 +273,6 @@ describe("Granular Operator, Edge-Case Safety & API Contract Verification", () =
 
   it("POST /api/v1/compile supports application/x-www-form-urlencoded form submissions", async () => {
     const formBody = new URLSearchParams({
-      boardId: "form-submit-board",
       prompt: "Build Project SKU by joining Dept Code and Item Name"
     });
     const res = await exports.default.fetch("https://clearcast-monday.example.com/api/v1/compile", {
@@ -307,7 +306,7 @@ describe("Granular Operator, Edge-Case Safety & API Contract Verification", () =
       "https://clearcast-monday.example.com/api/v1/boards/custom-revops-board/schema",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", cookie: `__Host-cc-demo=${crypto.randomUUID()}` },
         body: JSON.stringify({ schema: customSchema })
       }
     );

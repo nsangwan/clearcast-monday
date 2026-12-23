@@ -93,11 +93,11 @@ export async function verifyMondayWebhookAuth(
     };
   }
 
-  if (headerObj.alg !== "HS256") {
+  if (!headerObj || !claimsObj || headerObj.alg !== "HS256") {
     return {
       authenticated: false,
       mode: "rejected",
-      reason: `Unsupported JWT algorithm "${String(headerObj.alg)}" (expected HS256).`
+      reason: `Unsupported JWT algorithm "${String(headerObj?.alg)}" (expected HS256).`
     };
   }
 

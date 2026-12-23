@@ -2,7 +2,7 @@
 
 **AI-Compiled, Dry-Run-Verified Cross-Board Formula & Rollup Automation Plumber on Cloudflare Workers + SQLite Durable Objects**
 
-Live Production Endpoint: `https://clearcast-monday.nitin-sngwn.workers.dev`
+Live Production Endpoint: `https://clearcast.pistacks.com`
 
 ## Why ClearCast Exists
 
@@ -48,3 +48,22 @@ npx wrangler types src/worker-configuration.d.ts
 npm test
 npm run build
 ```
+
+
+### Board access
+
+Anonymous clients can read and compile against `monday-portfolio-2027`. Studio
+uses a partitioned, HttpOnly session cookie for isolated demo boards, including
+schema changes and recipe activation. A board ID in a URL never selects tenant
+storage on its own. Existing stored boards remain in place.
+
+For tenant board APIs, a trusted integration must first verify board membership
+and issue a short-lived HS256 grant using MONDAY_SIGNING_SECRET with
+`aud=clearcast-board`, an exact string `boardId`, and Unix expiry `exp`.
+Send this JWT as `X-ClearCast-Board-JWT`. There is no public grant issuer.
+The separate Authorization bearer receipt only selects the quota tier.
+Signed monday events continue to use the original board storage.
+
+Compile returns a ClearCast recipe AST for the runtime. It does not generate
+pasteable Formula Column text. Use a top-level prompt of 4–4000 characters.
+Normalize currency text into numbers and currency codes first.

@@ -50,13 +50,16 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     expect(missingRes.authenticated).toBe(false);
   });
 
+  const session = crypto.randomUUID();
+  const cookie = `__Host-cc-demo=${session}`;
+
   it("executes activated AST recipes on Monday subitem webhooks with ZERO LLM tokens and emits GraphQL column mutations", async () => {
     const boardId = "test-board-webhook-zero-token";
     const recipeTpl = VERIFIED_RECIPE_TEMPLATES[0]!; // Subitem Filtered Budget Burn & Health Status
 
     const activateRes = await exports.default.fetch("https://clearcast-monday.example.com/api/v1/recipes", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { cookie, "Content-Type": "application/json" },
       body: JSON.stringify({
         boardId,
         name: recipeTpl.title,
@@ -69,7 +72,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     // Fire Monday subitem webhook on item-101 (Budget = 50,000; initial Approved = 22,000 USD + 21,000 EUR*1.08 = 44,680)
     const webhookRes = await exports.default.fetch("https://clearcast-monday.example.com/api/webhooks/monday", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { cookie, "Content-Type": "application/json" },
       body: JSON.stringify({
         event: {
           type: "update_subitem",
@@ -122,7 +125,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     // Firing the exact same webhook with no value changes skips redundant mutations (loop prevention!)
     const repeatRes = await exports.default.fetch("https://clearcast-monday.example.com/api/webhooks/monday", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { cookie, "Content-Type": "application/json" },
       body: JSON.stringify({
         event: {
           type: "update_column_value",
@@ -138,7 +141,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
 
   it("detects column rename schema drift, pauses broken recipe safely, proposes verified AST remap, and heals on 1-click apply", async () => {
     const boardId = "test-board-self-healing-drift";
-    const stub = env.FORMULA_BOARD_DO.getByName(boardId);
+    const stub = env.FORMULA_BOARD_DO.getByName(`demo:${session}:${boardId}`);
     const tpl = VERIFIED_RECIPE_TEMPLATES[0]!;
 
     const activated = await stub.activateRecipe({
@@ -154,7 +157,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
       `https://clearcast-monday.example.com/api/v1/boards/${boardId}/schema-drift`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { cookie, "Content-Type": "application/json" },
         body: JSON.stringify({
           renameColumnId: "total_burn",
           newColumnId: "approved_spend_usd",
@@ -187,7 +190,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
     // Apply 1-click verified self-healed AST remap
     const applyRes = await exports.default.fetch(
       `https://clearcast-monday.example.com/api/v1/boards/${boardId}/drift-alerts/${alert.id}/apply`,
-      { method: "POST" }
+      { method: "POST", headers: { cookie } }
     );
     expect(applyRes.status).toBe(200);
 
@@ -343,7 +346,6 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          boardId: "api-compile-test",
           prompt:
             "Sum Subitem Cost where Status is Approved, convert EUR rows at 1.08, write to parent Total Burn, and flip Budget Health to At Risk when Total Burn exceeds 85% of Budget."
         })

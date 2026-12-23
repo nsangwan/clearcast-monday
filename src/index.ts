@@ -1,3 +1,5 @@
+import { readBoundedBody } from "./body";
+import { verifyRecipeAst } from "./compiler/verifier";
 import { captureRun, priceFeedback } from "./evals";
 import mondayManifest from "../monday-app-manifest.json";
 import type {
@@ -37,6 +39,7 @@ import {
   handleMcpGetDiscovery,
   handleMcpOptions,
   handleMcpPostJsonRpc,
+  validateOptionalSchema, validateOptionalItems, promptProblem, MAX_PROMPT_LENGTH,
   handleMcpServerCardGet
 } from "./mcp";
 import { renderStudioPage } from "./ui/studio-page";
@@ -99,6 +102,36 @@ async function parseJsonOrFormBody(
   return (await request.json()) as Record<string, unknown>;
 }
 
+// A receipt changes quota, never board ownership. Only a board-scoped grant
+// can select the original storage namespace shared with signed monday events.
+async function boardAccess(request: Request, env: Env, id: string) {
+  const grant = request.headers.get("X-ClearCast-Board-JWT");
+  if (grant !== null) {
+    const auth = await verifyMondayWebhookAuth(grant, readOptionalSigningSecret(env));
+    const claims = auth.claims;
+    if (auth.mode === "verified_jwt" && claims?.aud === "clearcast-board" &&
+        claims.boardId === id && typeof claims.exp === "number" && claims.exp > Date.now() / 1000) {
+      return env.FORMULA_BOARD_DO.getByName(id);
+    }
+    return null;
+  }
+  const session = sandboxSession(request);
+  if (session) return env.FORMULA_BOARD_DO.getByName(`demo:${session}:${id}`);
+  if (id === DEFAULT_SANDBOX_BOARD_ID &&
+      (request.method === "GET" || new URL(request.url).pathname === "/api/v1/compile")) {
+    return env.FORMULA_BOARD_DO.getByName(`sample:${id}`);
+  }
+  return null;
+}
+
+function sandboxSession(request: Request) {
+  return /(?:^|;\s*)__Host-cc-demo=([a-f0-9-]{36})(?:;|$)/.exec(request.headers.get("Cookie") ?? "")?.[1];
+}
+
+function unauthorizedBoard() {
+  return jsonResponse({ error: "A board-specific grant is required. Open Studio for an isolated demo." }, 401);
+}
+
 const router = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -130,34 +163,21 @@ const router = {
       if (lookup) return jsonResponse({ tier, monthlyTokens: tokenLimit });
 
       // Static & Marketplace HTML pages
-      if (request.method === "GET" && pathname === "/") {
+      if (request.method === "GET" && (pathname === "/" || pathname === "/board-view")) {
         const boardId = sanitizeBoardId(url.searchParams.get("boardId"));
-        const stub = env.FORMULA_BOARD_DO.getByName(boardId);
-        const snapshot = await stub.getBoardSnapshot(boardId);
-        const checkoutConfig = resolveCheckoutConfig(env);
-        return htmlResponse(
-          renderStudioPage({
-            mode: "landing",
-            boardId,
-            schema: snapshot.schema,
-            checkoutConfig
-          }),
-          false
-        );
-      }
-
-      if (request.method === "GET" && pathname === "/board-view") {
-        const boardId = sanitizeBoardId(url.searchParams.get("boardId"));
-        const stub = env.FORMULA_BOARD_DO.getByName(boardId);
-        const snapshot = await stub.getBoardSnapshot(boardId);
-        return htmlResponse(
-          renderStudioPage({
-            mode: "board_view",
-            boardId,
-            schema: snapshot.schema
-          }),
-          true
-        );
+        const embedded = pathname === "/board-view";
+        const session = sandboxSession(request);
+        const schema = session
+          ? (await env.FORMULA_BOARD_DO.getByName(`demo:${session}:${boardId}`).getBoardSnapshot(boardId)).schema
+          : { ...DEFAULT_SANDBOX_SCHEMA, boardId };
+        const response = htmlResponse(renderStudioPage({
+          mode: embedded ? "board_view" : "landing", boardId, schema,
+          ...(!embedded ? { checkoutConfig: resolveCheckoutConfig(env) } : {})
+        }), embedded);
+        response.headers.set("Cache-Control", "private, no-store");
+        if (!session) response.headers.set("Set-Cookie",
+          `__Host-cc-demo=${crypto.randomUUID()}; Path=/; Secure; HttpOnly; SameSite=None; Partitioned`);
+        return response;
       }
 
       if (request.method === "GET" && (pathname === "/pricing" || pathname === "/monday-pricing")) {
@@ -288,7 +308,8 @@ const router = {
       const boardMatch = /^\/api\/v1\/boards\/([a-zA-Z0-9_-]+)$/.exec(pathname);
       if (request.method === "GET" && boardMatch) {
         const boardId = sanitizeBoardId(boardMatch[1]);
-        const stub = env.FORMULA_BOARD_DO.getByName(boardId);
+        const stub = await boardAccess(request, env, boardId);
+        if (!stub) return unauthorizedBoard();
         const snapshot = await stub.getBoardSnapshot(boardId, tokenLimit);
         return jsonResponse({ ...snapshot, tier });
       }
@@ -297,24 +318,20 @@ const router = {
       const schemaUpdateMatch = /^\/api\/v1\/boards\/([a-zA-Z0-9_-]+)\/schema$/.exec(pathname);
       if (request.method === "POST" && schemaUpdateMatch) {
         const boardId = sanitizeBoardId(schemaUpdateMatch[1]);
-        const body = (await request.json()) as {
-          schema?: BoardSchema;
-          items?: MondayBoardItem[];
-        };
-        if (!body.schema || !Array.isArray(body.schema.columns)) {
-          return jsonResponse(
-            {
-              error:
-                "Provide a valid BoardSchema object with a 'columns' array so ClearCast can verify active recipes against your updated schema."
-            },
-            400
-          );
+        const stub = await boardAccess(request, env, boardId);
+        if (!stub) return unauthorizedBoard();
+        const body = await request.json<{ schema?: unknown; items?: unknown }>().catch(() => null);
+        const schema = validateOptionalSchema(body?.schema);
+        const items = Array.isArray(body?.items) && body.items.length === 0
+          ? { ok: true as const, items: [] }
+          : validateOptionalItems(body?.items);
+        if (!body?.schema || !schema.ok || !items.ok) {
+          return jsonResponse({ error: "Provide a BoardSchema with non-empty columns and optional valid board items." }, 400);
         }
-        const stub = env.FORMULA_BOARD_DO.getByName(boardId);
         const updated = await stub.upsertBoardSchemaAndItems(
           boardId,
-          body.schema,
-          body.items,
+          schema.schema,
+          body.items === undefined ? undefined : items.items,
           tokenLimit
         );
         return jsonResponse({ ok: true, ...updated });
@@ -324,6 +341,8 @@ const router = {
       const driftSimMatch = /^\/api\/v1\/boards\/([a-zA-Z0-9_-]+)\/schema-drift$/.exec(pathname);
       if (request.method === "POST" && driftSimMatch) {
         const boardId = sanitizeBoardId(driftSimMatch[1]);
+        const stub = await boardAccess(request, env, boardId);
+        if (!stub) return unauthorizedBoard();
         const body = (await request.json()) as {
           renameColumnId?: string;
           newColumnId?: string;
@@ -333,7 +352,6 @@ const router = {
         const toId = (body.newColumnId ?? "approved_spend_usd").trim();
         const toTitle = (body.newColumnTitle ?? "Approved Spend USD").trim();
 
-        const stub = env.FORMULA_BOARD_DO.getByName(boardId);
         const snapshot = await stub.getBoardSnapshot(boardId, tokenLimit);
 
         const nextSchema: BoardSchema = {
@@ -375,25 +393,44 @@ const router = {
       if (request.method === "POST" && applyDriftMatch) {
         const boardId = sanitizeBoardId(applyDriftMatch[1]);
         const alertId = applyDriftMatch[2]!;
-        const stub = env.FORMULA_BOARD_DO.getByName(boardId);
+        const stub = await boardAccess(request, env, boardId);
+        if (!stub) return unauthorizedBoard();
         const applied = await stub.applyDriftAlertHeal(boardId, alertId);
         return jsonResponse({ ok: true, ...applied });
       }
 
       // Compile + Static Verifier + 10-Item Dry-Run Diff: POST /api/v1/compile
       if (request.method === "POST" && pathname === "/api/v1/compile") {
-        const body = await parseJsonOrFormBody(request);
+        const invalid = (rule: string, error: string, status = 400) => jsonResponse({
+          error, code: -32602,
+          repairHint: { rule, recommendedAction: error,
+            minimalValidExample: { prompt: "Sum subitem costs into Total Burn" } },
+          _meta: { tier, upgrade: buildUpgradeMetadata(env) }
+        }, status);
+        let body: Record<string, unknown>;
+        try {
+          const raw = await readBoundedBody(request, 256 * 1024);
+          if (raw === null) return invalid("BODY_TOO_LARGE", "Reduce the request to 256 KiB or less.", 413);
+          body = await parseJsonOrFormBody(new Request(request.url, {
+            method: "POST", headers: request.headers, body: raw
+          }));
+        } catch {
+          return invalid("INVALID_BODY", "Send valid JSON or form data with a top-level prompt.");
+        }
         const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
-        if (prompt.length < 4) {
-          const error = "Provide a plain-English formula instruction (at least 4 characters) describing which monday.com columns to compute and mutate.";
-          return jsonResponse({
-            error, code: -32602,
-            repairHint: {
-              rule: "PROMPT_TOO_SHORT", recommendedAction: error,
-              minimalValidExample: { prompt: "Sum subitem costs into Total Burn" }
-            },
-            _meta: { tier, upgrade: buildUpgradeMetadata(env) }
-          }, 400);
+        if (prompt.length < 4) return invalid("PROMPT_TOO_SHORT",
+          "Provide a plain-English formula instruction (at least 4 characters) in the top-level prompt field.");
+        if (prompt.length > MAX_PROMPT_LENGTH) return invalid("PROMPT_TOO_LONG",
+          `Shorten the prompt to ${MAX_PROMPT_LENGTH} characters or less.`);
+        const problem = promptProblem(prompt);
+        if (problem) return invalid("UNSUPPORTED_FORMULA", problem);
+        const schema = validateOptionalSchema(body.schema);
+        if (!schema.ok) return invalid("INVALID_SCHEMA", schema.reason);
+        const items = validateOptionalItems(body.items);
+        if (!items.ok) return invalid("INVALID_ITEMS", items.reason);
+        if (body.boardId !== undefined && (typeof body.boardId !== "string" ||
+            !/^[a-zA-Z0-9_-]{1,64}$/.test(body.boardId))) {
+          return invalid("INVALID_BOARD", "Use a board ID of 1–64 letters, digits, underscores or dashes.");
         }
         const telemetry = resolveCompileTelemetryStage({
           runMode: body.runMode,
@@ -410,19 +447,20 @@ const router = {
         const boardId = sanitizeBoardId(
           typeof body.boardId === "string" ? body.boardId : DEFAULT_SANDBOX_BOARD_ID
         );
-        const previousAst =
-          body.previousAst && typeof body.previousAst === "object"
-            ? (body.previousAst as ClearCastRecipeAst)
-            : undefined;
-        const schemaOverride =
-          body.schema && typeof body.schema === "object"
-            ? (body.schema as BoardSchema)
-            : undefined;
-        const itemsOverride = Array.isArray(body.items)
-          ? (body.items as MondayBoardItem[])
-          : undefined;
+        const previousAst = body.previousAst as ClearCastRecipeAst | undefined;
+        const schemaOverride = body.schema === undefined ? undefined : schema.schema;
+        const itemsOverride = body.items === undefined ? undefined : items.items;
 
-        const stub = env.FORMULA_BOARD_DO.getByName(boardId);
+        const stub = await boardAccess(request, env, boardId);
+        if (!stub) return unauthorizedBoard();
+        if (previousAst != null) {
+          const activeSchema = schemaOverride ?? (await stub.getBoardSnapshot(boardId)).schema;
+          try {
+            if (!verifyRecipeAst(previousAst, activeSchema).valid) throw new Error();
+          } catch {
+            return invalid("INVALID_AST", "Omit previousAst or supply a verified recipe for this board.");
+          }
+        }
         const compiled = await stub.compilePromptOnBoard({
           boardId,
           prompt,
@@ -509,7 +547,8 @@ const router = {
           );
         }
         const boardId = sanitizeBoardId(body.boardId);
-        const stub = env.FORMULA_BOARD_DO.getByName(boardId);
+        const stub = await boardAccess(request, env, boardId);
+        if (!stub) return unauthorizedBoard();
         try {
           const activated = await stub.activateRecipe({
             boardId,
@@ -571,7 +610,7 @@ const router = {
           request.headers.get("Authorization"),
           signingSecret
         );
-        if (!authCheck.authenticated) {
+        if (!authCheck.authenticated || authCheck.claims?.aud === "clearcast-board") {
           return jsonResponse(
             {
               ok: false,
@@ -633,7 +672,10 @@ const router = {
           }
         }
 
-        const stub = env.FORMULA_BOARD_DO.getByName(boardId);
+        const session = sandboxSession(request);
+        if (authCheck.mode !== "verified_jwt" && !session) return unauthorizedBoard();
+        const stub = env.FORMULA_BOARD_DO.getByName(authCheck.mode === "verified_jwt"
+          ? boardId : `demo:${session}:${boardId}`);
         const runtime = await stub.executeWebhookEvent({
           boardId,
           itemId,
