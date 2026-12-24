@@ -17,14 +17,12 @@ import { CLEARCAST_STYLES, escapeHtml, STANDALONE_CHECKOUT_STYLES } from "./styl
 
 export function renderNavHeader(activePath: string): string {
   const links = [
-    { href: "/", label: "Formula Studio & Dry-Run Playground" },
-    { href: "/board-view", label: "monday.com Embedded Board View" },
-    { href: "/pricing", label: "monday Pricing" },
-    { href: "/demo-video", label: "3-Step Demo Walkthrough" },
+    { href: "/", label: "Formula Studio" },
+    { href: "/board-view", label: "Board View" },
+    { href: "/pricing", label: "Pricing" },
+    { href: "/demo-video", label: "3-Step Demo" },
     { href: "/how-to-use", label: "Setup Guide" },
-    { href: "/support", label: "Live Health & Support" },
-    { href: "/privacy", label: "Privacy Policy" },
-    { href: "/terms", label: "Terms of Service" }
+    { href: "/support", label: "Support" }
   ];
 
   const navItems = links
@@ -77,7 +75,7 @@ export function renderStudioPage(opts: {
   const isStandalone = !isBoardView;
   const polarProUrl = isStandalone ? (opts.checkoutConfig?.checkout.pro ?? null) : null;
   const pageTitle = isBoardView
-    ? "ClearCast Embedded Board View — AI-Compiled Formula & 10-Item Dry-Run Studio"
+    ? "ClearCast Embedded Board View — Formula Builder & 10-Item Preview Studio"
     : "ClearCast for monday.com — Cross-Board Rollups & Real Column Formulas";
 
   const activePath = isBoardView ? "/board-view" : "/";
@@ -135,57 +133,44 @@ export function renderStudioPage(opts: {
         data-template-id="${escapeHtml(tpl.id)}"
         data-prompt="${escapeHtml(tpl.plainEnglishPrompt)}"
       >
-        Load “${escapeHtml(tpl.title)}” &amp; Preview 10-Item Diff (Populates compiler without altering live rows)
+        Load “${escapeHtml(tpl.title)}” &amp; Preview 10-Item Diff
       </button>
     </article>`
   ).join("");
 
   const comparisonSection = isBoardView
     ? ""
-    : `<details class="card" style="margin-block-end: 1.5rem;"><summary style="cursor:pointer;font-weight:700;font-size:1.02rem;">How ClearCast compares to monday.com’s built-in Formula column &amp; legacy casters</summary>
-      <h2 id="why-clearcast-heading" style="margin-block-start:0.85rem;">Why Ops &amp; RevOps Teams Switch from Native Formula Columns</h2>
-      <p class="muted">monday.com’s built-in Formula column calculates only inside your browser tab — meaning downstream automations, status triggers, connected-board rollups, and subitem currency filters cannot read its output.</p>
-      <div tabindex="0" role="region" aria-labelledby="comparison-caption" class="table-wrapper" style="--label-2: 'Native Formula Column'; --label-3: 'Legacy General Caster'; --label-4: 'ClearCast'; --label-5: 'Operational Impact';">
+    : `<details class="card" style="margin-block-end: 1.2rem;"><summary style="cursor:pointer;font-weight:700;font-size:0.95rem;">Why native monday.com Formula columns break downstream automations (comparison table)</summary>
+      <p class="muted" style="margin-block-start:0.75rem;">monday.com’s built-in Formula column calculates only inside your browser tab — downstream status triggers, filtered subitem rollups, and multi-currency conversions cannot read its output.</p>
+      <div tabindex="0" role="region" aria-labelledby="comparison-caption" class="table-wrapper" style="--label-2: 'Native Formula Column'; --label-3: 'Legacy General Caster'; --label-4: 'ClearCast';">
         <table style="--label-2: 'Native Formula Column'; --label-3: 'Legacy General Caster'; --label-4: 'ClearCast';">
-          <caption id="comparison-caption">Architectural capability comparison before you automate real monday.com board columns</caption>
+          <caption id="comparison-caption">Capability comparison for real monday.com column automation</caption>
           <thead>
             <tr>
               <th scope="col">Capability</th>
-              <th scope="col">Native monday Formula Column</th>
-              <th scope="col">Legacy General Caster</th>
+              <th scope="col">Native Formula Column</th>
+              <th scope="col">Legacy Casters</th>
               <th scope="col">ClearCast for monday.com</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <th scope="row">Writes real monday columns &amp; triggers status automations</th>
-              <td>No — browser-only display cell</td>
-              <td>Yes — via hand-typed PHP/Excel syntax</td>
-              <td><strong>Yes — writes typed Numbers, Status, Date &amp; Text columns</strong></td>
+              <th scope="row">Writes real monday columns &amp; triggers automations</th>
+              <td>No — browser-only cell</td>
+              <td>Manual PHP/Excel syntax</td>
+              <td><strong>Writes real Number, Status, Date &amp; Text columns</strong></td>
             </tr>
             <tr>
-              <th scope="row">Filtered subitem &amp; connected-board multi-currency rollups</th>
-              <td>No — sums every row blindly</td>
-              <td>Manual multi-step mirror workarounds</td>
-              <td><strong>Native <code>SUM_WHERE</code> / <code>AVG_WHERE</code> / <code>ALL_WHERE</code> + currency rate map</strong></td>
+              <th scope="row">Filtered subitem &amp; multi-currency rollups</th>
+              <td>No — sums rejected rows too</td>
+              <td>Multi-step mirror workarounds</td>
+              <td><strong>Filtered rollups + EUR/GBP/CAD conversion map</strong></td>
             </tr>
             <tr>
-              <th scope="row">10-item Before → After dry-run diff before activation</th>
-              <td>None</td>
-              <td>None — bad syntax overwrites live items</td>
-              <td><strong>10-item Before → After preview + divide-by-zero protection</strong></td>
-            </tr>
-            <tr>
-              <th scope="row">Webhook runtime cost &amp; latency</th>
-              <td>N/A</td>
-              <td>External server round-trip</td>
-              <td><strong>Instant live column updates · 0 monday AI credits used</strong></td>
-            </tr>
-            <tr>
-              <th scope="row">Self-healing when a board admin renames or replaces a column</th>
-              <td>Silent #ERROR! in UI</td>
-              <td>Silent broken automation</td>
-              <td><strong>Auto-pauses rule, proposes 1-click column remap &amp; alerts owner</strong></td>
+              <th scope="row">10-item Before → After preview &amp; rename guard</th>
+              <td>Silent #ERROR! on rename</td>
+              <td>Overwrites live items blindly</td>
+              <td><strong>10-item preview + auto-pause &amp; 1-click column remap</strong></td>
             </tr>
           </tbody>
         </table>
@@ -197,7 +182,7 @@ export function renderStudioPage(opts: {
       <div>
         <h2 id="checkout-success-heading">ClearCast Pro checkout complete</h2>
         <p>
-          Your payment was received. Check your Polar confirmation email for your receipt and workspace activation details, then continue compiling and activating verified formulas on your monday.com boards. Need help linking a board? Email <a href="mailto:nitin@pistacks.com">nitin@pistacks.com</a>.
+          Your payment was received. Check your Polar confirmation email for your receipt and activation details, then continue building and activating formulas on your monday.com boards. Questions? Email <a href="mailto:nitin@pistacks.com">nitin@pistacks.com</a>.
         </p>
       </div>
       <button type="button" id="btn-dismiss-checkout-banner" class="btn btn-secondary btn-compact">Dismiss notice</button>
@@ -206,9 +191,9 @@ export function renderStudioPage(opts: {
 
   const standaloneUpgradeSectionHtml = isStandalone
     ? `<section id="standalone-upgrade-card" class="card standalone-upgrade-card" aria-labelledby="standalone-upgrade-heading">
-      <h2 id="standalone-upgrade-heading">Deploy Verified Formulas Across Your Team Boards</h2>
+      <h2 id="standalone-upgrade-heading">Roll Out Verified Column Formulas Across Every Team Board</h2>
       <p class="muted">
-        Move from sample previews to unlimited board formulas, automatic column-rename protection, and instant live column updates (0 monday AI credits consumed). Pay directly via Polar checkout, request a multi-currency Wise B2B bank invoice, or bill natively through monday.com Marketplace.
+        Unlock unlimited active formulas, automatic column-rename protection, and instant live updates (0 monday AI credits consumed). Pay via Polar, request a Wise B2B bank invoice, or subscribe inside monday.com Marketplace.
       </p>
       <div class="standalone-upgrade-actions">
         <a
@@ -234,7 +219,7 @@ export function renderStudioPage(opts: {
           href="/pricing"
           data-intent-source="standalone-pricing-link"
           data-intent-tier="pro"
-        >Compare Free, Team, Pro &amp; Enterprise Plans</a>
+        >View Plans ($0 – $79/mo)</a>
       </div>
       ${feedbackForm}
     </section>
@@ -244,7 +229,7 @@ export function renderStudioPage(opts: {
         <div>
           <h2 id="wise-dialog-title">Request a Multi-Currency Wise B2B Invoice</h2>
           <p class="muted" style="margin: 0.25rem 0 0;">
-            Enter your work billing details and preferred currency. We email a Wise invoice with local bank transfer details (USD, EUR, GBP, or CAD) within 1 business day.
+            Enter your billing details and preferred currency. We email a Wise invoice with local bank transfer details (USD, EUR, GBP, or CAD) within 1 business day.
           </p>
         </div>
         <button type="button" id="btn-close-wise-dialog" class="btn btn-secondary btn-compact" aria-label="Close Wise B2B invoice form">Close</button>
@@ -283,7 +268,7 @@ export function renderStudioPage(opts: {
         </div>
         <div class="form-group">
           <label for="wise-notes">PO number, VAT/tax ID, or billing notes (optional)</label>
-          <textarea id="wise-notes" name="notes" rows="2" maxlength="1000" placeholder="Include annual/monthly preference, PO number, or VAT ID if needed on the invoice."></textarea>
+          <textarea id="wise-notes" name="notes" rows="2" maxlength="1000" placeholder="Include annual/monthly preference, PO number, or VAT ID."></textarea>
         </div>
         <div class="btn-row">
           <button type="submit" id="btn-submit-wise-invoice" class="btn btn-primary">Send Wise B2B Invoice Request</button>
@@ -310,39 +295,78 @@ export function renderStudioPage(opts: {
   <main class="container">
     ${checkoutSuccessBannerHtml}
     <section class="hero" aria-labelledby="hero-heading">
-      <div class="badge-row">
-        <span class="pill">${isBoardView ? "Embedded monday.com Board View Context Active" : "Cross-Board Rollups & Column Formulas for monday.com"}</span>
-        <span class="pill pill-success">0 monday AI Credits Consumed</span>
-        <span class="pill pill-success">Writes Real monday.com Columns</span>
-        <span id="monday-sdk-status" class="pill pill-warn">Sandbox Board Connected (${escapeHtml(opts.boardId)}) — Click any 1-click preset below to preview a live 10-item board diff</span>
-      </div>
-      <h1 id="hero-heading">${
-        isBoardView
-          ? "Compile, Dry-Run Verify & Activate Real Column Automations for This Board"
-          : "Turn Plain English into Verified Cross-Board Rollups & Real monday.com Column Formulas"
-      }</h1>
-      <p>Compile natural-language RevOps and Finance business rules — weighted pipeline stages, multi-currency subitem rollups, tiered commissions, or business-day SLAs — into <strong>schema-verified monday.com formulas &amp; live 10-item board previews</strong> with <strong>zero monday AI credits consumed</strong>. Inspect every Before → After cell update safely before activating &lt;5ms webhooks.</p>
-      <div class="kpi-grid" aria-label="Live board runtime telemetry">
-        <div class="kpi-card">
-          <div class="kpi-label">Connected Board Schema</div>
-          <div class="kpi-value" id="kpi-board-name">${escapeHtml(opts.schema.boardName)}</div>
-          <div class="kpi-sub">${opts.schema.columns.length} parent · ${opts.schema.subitemColumns.length} subitem · ${opts.schema.connectedBoardColumns.length} connected columns</div>
+      <div class="hero-split">
+        <div>
+          <div class="badge-row">
+            <span class="pill">${isBoardView ? "Embedded monday.com Board View Context Active" : "Real Column Formulas & Rollups"}</span>
+            <span class="pill pill-success">0 monday AI Credits Consumed</span>
+            <span id="monday-sdk-status" class="pill pill-warn">Board ${escapeHtml(opts.boardId)} Ready</span>
+          </div>
+          <h1 id="hero-heading">${
+            isBoardView
+              ? "Preview & Activate Real Column Rollups for This Board"
+              : "Turn Plain English into Verified Cross-Board Rollups & Real monday.com Column Formulas"
+          }</h1>
+          <p>monday.com’s built-in Formula column only displays inside a browser tab—downstream status automations cannot read it, and subitem sums include unapproved EUR/USD rows. Build <strong>schema-verified monday.com formulas</strong> with a <strong>10-item Before → After preview</strong> and <strong>0 monday AI credits</strong> burned on live updates.</p>
+          <div class="kpi-grid" aria-label="Live board runtime telemetry">
+            <div class="kpi-card">
+              <div class="kpi-label">Board Schema</div>
+              <div class="kpi-value" id="kpi-board-name">${escapeHtml(opts.schema.boardName)}</div>
+              <div class="kpi-sub">${opts.schema.columns.length} parent · ${opts.schema.subitemColumns.length} subitem cols</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Active Rules</div>
+              <div class="kpi-value" id="kpi-active-recipes">0 active</div>
+              <div class="kpi-sub">Column-rename guard armed</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Live Column Writes</div>
+              <div class="kpi-value" id="kpi-zero-token-runs">0 runs</div>
+              <div class="kpi-sub">&lt;5ms webhook updates</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">monday AI Credits</div>
+              <div class="kpi-value" id="kpi-token-quota">0 credits</div>
+              <div class="kpi-sub">Never consumed on item updates</div>
+            </div>
+          </div>
         </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Active Board Formulas</div>
-          <div class="kpi-value" id="kpi-active-recipes">0 active</div>
-          <div class="kpi-sub">Isolated per monday.com board</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Live Column Updates</div>
-          <div class="kpi-value" id="kpi-zero-token-runs">0 runs</div>
-          <div class="kpi-sub">Updates real Number, Status &amp; Date columns</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">monday AI Credits Used</div>
-          <div class="kpi-value" id="kpi-token-quota">0 credits</div>
-          <div class="kpi-sub">Live item updates never consume AI credits</div>
-        </div>
+
+        <aside class="diff-specimen" aria-label="10-item monday.com Before to After column diff specimen">
+          <div class="diff-specimen__hdr">
+            <span>10-Item Dry-Run Preview · <code>item-101</code> Atlas SSO</span>
+            <span class="pill pill-success">0 Credits</span>
+          </div>
+          <table class="diff-specimen__table">
+            <thead>
+              <tr>
+                <th>Target Column</th>
+                <th>Before</th>
+                <th>After Preview</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Total Burn</strong> (Approved USD + €×1.08)</td>
+                <td class="diff-before">— (empty)</td>
+                <td class="diff-after">$45,680</td>
+              </tr>
+              <tr>
+                <td><strong>Utilization %</strong> ($50k Budget)</td>
+                <td class="diff-before">0%</td>
+                <td class="diff-after">91.4%</td>
+              </tr>
+              <tr>
+                <td><strong>Budget Health</strong> (Real Status Col)</td>
+                <td class="diff-before">On Track</td>
+                <td class="diff-after">At Risk (&gt;85%)</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="diff-specimen__foot">
+            Rename Guard: If an admin renames <code>total_burn</code> → <code>approved_spend_usd</code>, ClearCast pauses writes &amp; offers a 1-click remap.
+          </div>
+        </aside>
       </div>
     </section>
 
@@ -351,15 +375,15 @@ export function renderStudioPage(opts: {
     <div id="live-status-region" role="status" aria-live="polite"></div>
 
     <div class="tabs-shell">
-      <div class="tablist scroller" focusgroup="tablist nomemory" aria-label="ClearCast Formula Studio Workspaces">
+      <div class="tablist scroller" focusgroup="tablist nomemory" aria-label="ClearCast Formula Studio Sections">
         <button type="button" id="tab-compiler" role="tab" aria-selected="true" focusgroupstart>
-          1. AI Compiler &amp; 10-Item Dry-Run Verifier
+          1. Formula Builder &amp; 10-Item Preview
         </button>
         <button type="button" id="tab-templates" role="tab" aria-selected="false">
-          2. 12 Verified 1-Click Recipes
+          2. 12 Ready-to-Use Recipes
         </button>
         <button type="button" id="tab-runtime" role="tab" aria-selected="false">
-          3. Active Webhooks &amp; Self-Healing Schema Drift
+          3. Live Column Sync &amp; Rename Guard
         </button>
       </div>
 
@@ -367,10 +391,10 @@ export function renderStudioPage(opts: {
         <div class="panel-inner">
           <div class="studio-grid">
             <div class="card">
-              <h2 id="compile-form-heading">Step 1: Compile &amp; Dry-Run Verify Your Plain-English Formula</h2>
+              <h2 id="compile-form-heading">Step 1: Build &amp; Preview Your Formula Across 10 Board Items</h2>
               <div class="preset-launcher" aria-labelledby="preset-launcher-label">
                 <div id="preset-launcher-label" class="preset-launcher-heading">
-                  1-Click Live Formula Presets <span class="muted">(populates input &amp; verifies 10-item board preview immediately — 0 monday AI credits)</span>
+                  1-Click Live Formula Presets <span class="muted">(previews 10 items immediately — 0 monday AI credits)</span>
                 </div>
                 <div class="preset-grid">
                   ${presetsHtml}
@@ -379,35 +403,36 @@ export function renderStudioPage(opts: {
               <form id="compile-form" method="POST" action="/api/v1/compile" aria-labelledby="compile-form-heading" novalidate>
                 <input type="hidden" id="board-id-input" name="boardId" value="${escapeHtml(opts.boardId)}">
                 <div class="form-group">
-                  <label for="formula-prompt">Plain-English Formula &amp; Rollup Instruction <span aria-hidden="true">*</span></label>
-                  <span id="formula-prompt-hint" class="field-hint">State which subitems, connected rows, or parent columns to calculate and which monday.com target columns to update. Submitting runs static type checking and a safe 10-item preview without modifying live items.</span>
+                  <label for="formula-prompt">Plain-English Formula &amp; Rollup Rule <span aria-hidden="true">*</span></label>
+                  <span id="formula-prompt-hint" class="field-hint">Describe which subitems, connected rows, or columns to calculate and which target columns to write. Previews safely without altering live rows.</span>
                   <textarea
                     id="formula-prompt"
                     name="prompt"
                     required
                     minlength="4"
-                    placeholder="Describe which monday.com columns to compute and update — or click any 1-click preset above to populate and verify immediately..."
+                    placeholder="Describe which monday.com columns to compute and update — or click a 1-click preset above..."
                     aria-describedby="formula-prompt-hint formula-prompt-guidance formula-prompt-error"
                   >${escapeHtml(defaultPrompt)}</textarea>
                   <div id="formula-prompt-guidance" class="field-guidance field-guidance--ok" aria-live="polite"></div>
-                  <span id="formula-prompt-error" class="field-error" hidden>Enter at least 4 characters describing which monday.com columns to calculate, or click one of the 3 presets above to populate &amp; verify immediately.</span>
+                  <span id="formula-prompt-error" class="field-error" hidden>Enter at least 4 characters describing which monday.com columns to calculate, or click a preset above.</span>
                 </div>
                 <div class="btn-row">
                   <button type="submit" id="compile-submit-btn" class="btn btn-primary">
-                    Compile Formula &amp; Run 10-Item Dry-Run Diff (Previews exact cell changes safely)
+                    Preview 10-Item Before → After Column Diff
+                  </button>
+                  <button type="button" id="activate-recipe-btn" class="btn btn-success" disabled>
+                    Activate Formula on Board (Preview first)
                   </button>
                 </div>
               </form>
-              <p class="field-hint">${retentionNotice}</p>
+              <p class="field-hint" style="margin-block-end:0.65rem;">${retentionNotice}</p>
 
-              <hr style="border: 0; border-block-start: 1px solid var(--border); margin-block: 1.35rem;">
-
-              <details style="margin-block-start:0.5rem;"><summary style="cursor:pointer;font-weight:600;">Optional: Adjust thresholds, currency rates, or status labels</summary>
+              <details><summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">Optional: Adjust thresholds, currency rates, or status labels</summary>
               <h3 id="steering-form-heading" style="margin-block-start:0.75rem;">Refine Current Formula Rule</h3>
               <form id="steering-form" method="POST" action="/api/v1/compile" aria-labelledby="steering-form-heading" novalidate>
                 <div class="form-group">
-                  <label for="steering-prompt">Follow-Up Threshold, Currency, or Label Adjustment</label>
-                  <span id="steering-prompt-hint" class="field-hint">Refine your compiled draft recipe (for example: “Lower the At Risk threshold to 75% and convert EUR at 1.12”) and immediately re-verify the 10-item Before → After table.</span>
+                  <label for="steering-prompt">Threshold, Currency, or Status Adjustment</label>
+                  <span id="steering-prompt-hint" class="field-hint">Example: “Lower the At Risk threshold to 75% and convert EUR at 1.12”.</span>
                   <input
                     type="text"
                     id="steering-prompt"
@@ -416,7 +441,7 @@ export function renderStudioPage(opts: {
                     value="Lower the At Risk threshold to 75% and convert EUR at 1.12"
                     aria-describedby="steering-prompt-hint steering-prompt-error"
                   >
-                  <span id="steering-prompt-error" class="field-error" hidden>Enter at least 4 characters (for example: “Use 75% threshold”), or click a preset above.</span>
+                  <span id="steering-prompt-error" class="field-error" hidden>Enter at least 4 characters (for example: “Use 75% threshold”).</span>
                 </div>
                 <div class="btn-row">
                   <button type="submit" id="steering-submit-btn" class="btn btn-secondary">
@@ -425,58 +450,53 @@ export function renderStudioPage(opts: {
                 </div>
               </form>
               </details>
-              <div class="btn-row" style="margin-block-start:0.85rem;">
-                <button type="button" id="activate-recipe-btn" class="btn btn-success" disabled>
-                  Activate Formula on Board (Preview 10 items first)
-                </button>
-              </div>
             </div>
 
             <div class="card">
-              <h2>Connected Board Columns</h2>
-              <p class="muted">Every referenced column and status label is checked against your board before activation.</p>
-              <details><summary style="cursor:pointer;font-weight:600;">Inspect board columns &amp; rule trace (${opts.schema.columns.length + opts.schema.subitemColumns.length + opts.schema.connectedBoardColumns.length} columns)</summary>
-              <div>
+              <h2>Connected Board Schema</h2>
+              <p class="muted">Every referenced column ID and status label is verified against your board before activation.</p>
+              <details><summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">Inspect ${opts.schema.columns.length + opts.schema.subitemColumns.length + opts.schema.connectedBoardColumns.length} mapped columns &amp; validation JSON</summary>
+              <div style="margin-block-start:0.75rem;">
                 <strong>Parent Board Columns:</strong>
                 <div class="schema-chips">${parentChips}</div>
               </div>
-              <div style="margin-block-start: 0.9rem;">
-                <strong>Subitem Columns (<code>source: "subitems"</code>):</strong>
+              <div style="margin-block-start: 0.85rem;">
+                <strong>Subitem Columns:</strong>
                 <div class="schema-chips">${subChips}</div>
               </div>
-              <div style="margin-block-start: 0.9rem;">
-                <strong>Connected Board Columns (<code>source: "connected_items"</code>):</strong>
+              <div style="margin-block-start: 0.85rem;">
+                <strong>Connected Board Columns:</strong>
                 <div class="schema-chips">${connChips}</div>
               </div>
-              <div style="margin-block-start: 1rem;">
-                <strong>Rule Validation Trace:</strong>
-                <pre id="ast-json-preview" class="code-block" tabindex="0">Preview a formula or choose a 1-click preset to inspect the column mapping trace here.</pre>
+              <div style="margin-block-start: 0.9rem;">
+                <strong>Validated Formula JSON:</strong>
+                <pre id="ast-json-preview" class="code-block" tabindex="0">Run a preview or click a preset to inspect the column mapping trace.</pre>
               </div>
               </details>
             </div>
           </div>
 
-          <section class="card" style="margin-block-start: 1.5rem;" aria-labelledby="dryrun-heading">
-            <h2 id="dryrun-heading">Step 2: 10-Item Before → After Column Diff &amp; Edge-Case Warnings</h2>
+          <section class="card" style="margin-block-start: 1.25rem;" aria-labelledby="dryrun-heading">
+            <h2 id="dryrun-heading">Step 2: 10-Item Before → After Column Diff</h2>
             <div id="dryrun-warnings"></div>
             <div id="post-compile-pro-container" hidden>
               ${renderPostCompileProCardHtml(buildPostCompileProCardModel(), isStandalone ? { standalone: true, polarCheckoutUrl: polarProUrl } : undefined)}
               ${feedbackForm}
             </div>
             <div id="dryrun-empty" class="banner banner-info">
-              <strong>No Dry-Run Diff Generated Yet:</strong> Click <em>Compile Formula &amp; Run 10-Item Dry-Run Diff</em> above (or choose one of the 12 verified monday.com recipes in Tab 2) to inspect exact Before → After cell values, zero-division guards, and multi-currency conversions across 10 items before activating your rule.
+              <strong>Ready to Preview:</strong> Click any 1-click preset or <em>Preview 10-Item Before → After Column Diff</em> above to inspect exact cell updates, zero-division guards, and currency conversions across 10 board rows.
             </div>
             <div id="dryrun-table-container" hidden>
               <div tabindex="0" role="region" aria-labelledby="dryrun-table-caption" class="table-wrapper">
-                <table style="--label-2: 'Target Column'; --label-3: 'Before Value'; --label-4: 'After Dry-Run Value'; --label-5: 'Mutation Status';">
-                  <caption id="dryrun-table-caption">10-Item Before → After Column Mutation Preview</caption>
+                <table style="--label-2: 'Target Column'; --label-3: 'Before Value'; --label-4: 'After Preview Value'; --label-5: 'Update Status';">
+                  <caption id="dryrun-table-caption">10-Item Before → After Column Update Preview</caption>
                   <thead>
                     <tr>
                       <th scope="col">monday.com Item</th>
                       <th scope="col">Target Column</th>
                       <th scope="col">Before Value</th>
-                      <th scope="col">After Dry-Run Value</th>
-                      <th scope="col">Mutation Status &amp; Timing</th>
+                      <th scope="col">After Preview Value</th>
+                      <th scope="col">Update Status &amp; Timing</th>
                     </tr>
                   </thead>
                   <tbody id="dryrun-tbody"></tbody>
@@ -489,8 +509,8 @@ export function renderStudioPage(opts: {
 
       <div id="panel-templates" role="tabpanel" aria-labelledby="tab-templates" hidden="until-found">
         <div class="panel-inner">
-          <h2>12 Verified 1-Click monday.com Formula &amp; Rollup Recipes</h2>
-          <p class="muted">Selecting any recipe loads its plain-English specification into the compiler, verifies every column ID against your board schema, and opens the 10-item Before → After diff immediately without writing to live items.</p>
+          <h2>12 Ready-to-Use monday.com Formula &amp; Rollup Recipes</h2>
+          <p class="muted">Click any recipe to verify its column bindings and open the 10-item Before → After diff without modifying live items.</p>
           <div class="template-grid">
             ${templatesHtml}
           </div>
@@ -501,36 +521,36 @@ export function renderStudioPage(opts: {
         <div class="panel-inner">
           <div class="studio-grid">
             <div class="card">
-              <h2>Active Board Formulas &amp; Test Runner</h2>
-              <p class="muted">Once activated, incoming <code>POST /api/webhooks/monday</code> events execute these compiled ASTs in &lt;5ms automatically on every item update with <strong>0 monday AI credits used</strong>.</p>
+              <h2>Active Board Rules &amp; Webhook Test Runner</h2>
+              <p class="muted">Once activated, incoming monday.com item and subitem updates run in &lt;5ms with <strong>0 monday AI credits used</strong>.</p>
               <div class="btn-row" style="margin-block-end: 1rem;">
                 <button type="button" id="simulate-webhook-btn" class="btn btn-primary">
-                  Simulate Incoming monday.com Subitem Webhook (Runs active ASTs in &lt;5ms with 0 tokens)
+                  Test Incoming Subitem Update (&lt;5ms · 0 AI credits)
                 </button>
                 <button type="button" id="simulate-drift-btn" class="btn btn-warn">
-                  Simulate Admin Column Rename (“Total Burn” → “Approved Spend USD”) (Triggers self-healing drift alert)
+                  Test Admin Column Rename (“Total Burn” → “Approved Spend USD”)
                 </button>
               </div>
               <div id="active-recipes-list">
                 <div class="banner banner-info">
-                  <strong>No Active Webhook Recipes on This Board Yet:</strong> Compile and verify a draft formula in Tab 1 first, then click <em>Activate Verified Recipe for Zero-Token Webhooks</em> so incoming monday.com item and subitem events update real columns automatically.
+                  <strong>No Active Rules Yet:</strong> Preview a formula in Tab 1 first, then click <em>Activate Formula on Board</em> so incoming monday.com updates write real columns automatically.
                 </div>
               </div>
             </div>
 
             <div class="card">
-              <h2>Self-Healing Schema Drift Alerts</h2>
-              <p class="muted">If a board admin renames or replaces a column used by an active recipe, ClearCast pauses mutations immediately to prevent corrupt writes and proposes a verified 1-click column remap.</p>
+              <h2>Column-Rename Drift Guard</h2>
+              <p class="muted">If a board admin renames or replaces a referenced column, ClearCast pauses writes immediately and proposes a 1-click column remap.</p>
               <div id="drift-alerts-list">
                 <div class="banner banner-success">
-                  <strong>All Active Column Bindings Match Your Board Schema:</strong> No broken column references detected. If a referenced column is renamed or replaced, a 1-click column remap preview will appear here.
+                  <strong>All Column Bindings Verified:</strong> No renamed or missing column references detected.
                 </div>
               </div>
 
-              <h3 style="margin-block-start: 1.35rem;">Zero-Token Webhook Execution Ledger</h3>
+              <h3 style="margin-block-start: 1.25rem;">Recent Live Column Update Log</h3>
               <div id="execution-ledger-list">
                 <div class="banner banner-info">
-                  <strong>No Webhook Runs Recorded Yet:</strong> Activate a verified recipe and trigger a monday.com item/subitem webhook to inspect sub-5ms execution latency, 0-token verification, and generated GraphQL <code>change_multiple_column_values</code> payloads here.
+                  <strong>No Live Updates Recorded Yet:</strong> Activate a rule and run a test subitem update to inspect execution timing and synced monday.com column payloads.
                 </div>
               </div>
             </div>
@@ -607,15 +627,14 @@ export function renderStudioPage(opts: {
         flagBtn.style.padding = "0.28rem 0.6rem";
         flagBtn.style.fontSize = "0.78rem";
         flagBtn.setAttribute("data-ops-report", "");
-        flagBtn.setAttribute("data-ops-rule", kind === "danger" ? "AST_COMPILE_BLOCKED" : "SCHEMA_DRIFT_EDGE_CASE");
+        flagBtn.setAttribute("data-ops-rule", kind === "danger" ? "RULE_VALIDATION_BLOCKED" : "SCHEMA_DRIFT_EDGE_CASE");
         flagBtn.setAttribute("data-ops-detail", (title + ": " + detail).slice(0, 220));
-        flagBtn.textContent = "Flag formula edge case for auto-fix — sends rule diagnostics to PiStack engineering";
+        flagBtn.textContent = "Flag formula edge case for review";
         box.append(flagBtn);
       }
       statusRegion.append(box);
     }
 
-    // Modern Web Guidance: Accessible tab selection + hidden="until-found" beforematch sync
     const tabs = Array.from(document.querySelectorAll('.tablist [role="tab"]'));
     const panels = [
       document.getElementById("panel-compiler"),
@@ -654,7 +673,6 @@ export function renderStudioPage(opts: {
       panels[idx].addEventListener("beforematch", () => selectTab(tab, false));
     });
 
-    // Modern Web Guidance: Validate at <4 chars, show live guidance, IME-safe Cmd/Ctrl+Enter
     function updatePromptGuidance(forceError = false) {
       const len = promptField.value.trim().length;
       const minLen = CLEARCAST_UI_CONFIG.minPromptLength;
@@ -742,9 +760,9 @@ export function renderStudioPage(opts: {
     function renderDryRunReport(data) {
       astPreview.textContent = JSON.stringify(
         {
-          compilerEngine: data.compilerEngine,
+          engine: data.compilerEngine,
           verifierTurns: data.verifierTurns,
-          compiledAst: data.compiledAst
+          rule: data.compiledAst
         },
         null,
         2
@@ -756,9 +774,9 @@ export function renderStudioPage(opts: {
         warnBox.className = "banner banner-warn";
         const heading = document.createElement("strong");
         heading.textContent =
-          "Deterministic Edge-Case & Currency Guard Warnings (" +
+          "Edge-Case & Currency Guard Warnings (" +
           data.dryRun.edgeCaseWarnings.length +
-          " caught during 10-item dry run): ";
+          " caught during 10-item preview): ";
         const list = document.createElement("ul");
         list.style.margin = "0.45rem 0 0";
         data.dryRun.edgeCaseWarnings.slice(0, 6).forEach((w) => {
@@ -795,7 +813,7 @@ export function renderStudioPage(opts: {
           const badge = document.createElement("span");
           badge.className = diff.changed ? "pill pill-success" : "pill";
           badge.textContent = diff.changed
-            ? "Will mutate (" + row.executionTimeMs + "ms)"
+            ? "Will update (" + row.executionTimeMs + "ms)"
             : "Unchanged (" + row.executionTimeMs + "ms)";
           tdStatus.append(badge);
 
@@ -832,9 +850,7 @@ ${
           body: JSON.stringify(bodyObj),
           keepalive: true
         }).catch(() => {});
-      } catch {
-        // Ignore telemetry error
-      }
+      } catch {}
     }
 
     function handleUpgradeCtaInteraction(event, ctaEl) {
@@ -864,7 +880,6 @@ ${
       });
     });
 
-    // Standalone ?checkout=success confirmation banner
     (() => {
       try {
         const params = new URLSearchParams(window.location.search || "");
@@ -872,9 +887,7 @@ ${
           const banner = document.getElementById("checkout-success-banner");
           if (banner) banner.hidden = false;
         }
-      } catch {
-        // Ignore malformed query string
-      }
+      } catch {}
       const dismissCheckoutBtn = document.getElementById("btn-dismiss-checkout-banner");
       if (dismissCheckoutBtn) {
         dismissCheckoutBtn.addEventListener("click", () => {
@@ -884,7 +897,6 @@ ${
       }
     })();
 
-    // Hydrate Polar checkout URL from /api/v1/config on standalone workbench
     function isSafePolarCheckoutUrl(raw) {
       if (typeof raw !== "string" || !raw.trim()) return false;
       try {
@@ -917,13 +929,10 @@ ${
             }
           });
         }
-      } catch {
-        // Non-blocking config fetch
-      }
+      } catch {}
     }
     hydrateCheckoutConfig();
 
-    // Standalone Wise B2B invoice modal
     const wiseDialog = document.getElementById("wise-invoice-dialog");
     const wiseForm = document.getElementById("wise-invoice-form");
     const wiseStatus = document.getElementById("wise-invoice-status");
@@ -1013,7 +1022,7 @@ ${
               currency: currencyVal,
               notes: notesVal || undefined,
               website: websiteVal,
-              source: "workbench-wise-modal"
+              source: "studio-wise-modal"
             })
           });
           const data = await res.json();
@@ -1064,9 +1073,7 @@ ${
           );
           if (sent) return;
         }
-      } catch {
-        // Fall through to keepalive fetch
-      }
+      } catch {}
       try {
         fetch(CLEARCAST_UI_CONFIG.beaconUrl, {
           method: "POST",
@@ -1074,9 +1081,7 @@ ${
           body: payload,
           keepalive: true
         }).catch(() => {});
-      } catch {
-        // Ignore telemetry error
-      }
+      } catch {}
     }
 
     function handleUpgradeCtaInteraction(event, ctaEl) {
@@ -1125,8 +1130,8 @@ ${
         if (!res.ok) {
           showStatusBanner(
             "danger",
-            "Formula Compilation Blocked Before Board Write",
-            (data && data.error) || "Static schema verification rejected the draft rule; your live monday.com columns remain untouched."
+            "Formula Validation Blocked Before Board Write",
+            (data && data.error) || "Schema verification rejected the draft rule; your live monday.com columns remain untouched."
           );
           return;
         }
@@ -1137,14 +1142,10 @@ ${
         activateBtn.textContent =
           'Activate "' +
           data.compiledAst.name +
-          '" for Zero-Token Webhooks (Writes verified AST to Durable Object SQLite)';
-        if (data.quota) {
-          document.getElementById("kpi-token-quota").textContent =
-            data.quota.remainingTokens.toLocaleString("en-US") + " tokens";
-        }
+          '" on This Board (0 monday AI credits on live updates)';
         showStatusBanner(
           "success",
-          "Verified AST & 10-Item Dry-Run Ready",
+          "10-Item Column Diff Ready",
           'Evaluated ' +
             data.dryRun.itemsEvaluated +
             " items in " +
@@ -1153,11 +1154,11 @@ ${
             data.dryRun.totalCellMutations +
             " cell updates previewed). Review the Before → After diff below, then activate when ready."
         );
-      } catch (err) {
+      } catch {
         showStatusBanner(
           "danger",
-          "Network Error During Dry-Run Verification",
-          "Could not reach the ClearCast compiler endpoint; no monday.com columns were changed. Retry compilation in a moment."
+          "Network Error During Preview",
+          "Could not reach the ClearCast preview endpoint; no monday.com columns were changed."
         );
       } finally {
         compileBtn.disabled = false;
@@ -1227,11 +1228,9 @@ ${
         document.getElementById("kpi-active-recipes").textContent =
           activeCount + " active / " + snap.recipes.length + " total";
         document.getElementById("kpi-zero-token-runs").textContent =
-          snap.quota.webhookExecutionsZeroToken + " runs (0 tokens)";
-        document.getElementById("kpi-token-quota").textContent =
-          snap.quota.remainingTokens.toLocaleString("en-US") + " tokens";
+          snap.quota.webhookExecutionsZeroToken + " runs";
+        document.getElementById("kpi-token-quota").textContent = "0 credits";
 
-        // Active recipes list
         const recipesEl = document.getElementById("active-recipes-list");
         if (snap.recipes.length > 0) {
           recipesEl.replaceChildren();
@@ -1246,8 +1245,8 @@ ${
               rcp.version +
               " · " +
               (rcp.status === "active"
-                ? "ACTIVE ZERO-TOKEN WEBHOOK"
-                : "PAUSED BY SCHEMA DRIFT GUARD") +
+                ? "ACTIVE LIVE SYNC"
+                : "PAUSED BY RENAME GUARD") +
               "] — ";
             const desc = document.createElement("span");
             desc.textContent = rcp.ast.description;
@@ -1256,7 +1255,6 @@ ${
           });
         }
 
-        // Drift alerts list
         const driftEl = document.getElementById("drift-alerts-list");
         const openAlerts = snap.driftAlerts.filter((a) => a.status === "open");
         if (openAlerts.length > 0) {
@@ -1271,7 +1269,7 @@ ${
             healBtn.type = "button";
             healBtn.className = "btn btn-success";
             healBtn.textContent =
-              "Accept Verified Column Remap & Resume Webhook Automation (" +
+              "Apply Verified Column Remap & Resume Updates (" +
               al.remapDiff
                 .map((d) => d.brokenColumnId + " → " + d.proposedColumnId)
                 .join(", ") +
@@ -1289,10 +1287,10 @@ ${
               if (applyRes.ok) {
                 showStatusBanner(
                   "success",
-                  "Self-Healed AST Remap Applied",
-                  'Updated recipe "' +
+                  "Column Remap Applied",
+                  'Updated rule "' +
                     al.recipeName +
-                    '" to the new board column IDs and resumed zero-token webhook execution.'
+                    '" to the renamed board column IDs and resumed live column updates.'
                 );
                 await refreshBoardRuntime();
               }
@@ -1305,15 +1303,14 @@ ${
           const okBox = document.createElement("div");
           okBox.className = "banner banner-success";
           const strong = document.createElement("strong");
-          strong.textContent = "All Active Column Bindings Match Your Board Schema: ";
+          strong.textContent = "All Column Bindings Verified: ";
           const span = document.createElement("span");
           span.textContent =
-            "If a board admin renames or deletes a referenced column, ClearCast pauses writes here and proposes a 1-click verified remap.";
+            "If an admin renames or deletes a referenced column, ClearCast pauses writes here and offers a 1-click remap.";
           okBox.append(strong, span);
           driftEl.append(okBox);
         }
 
-        // Execution ledger
         const ledgerEl = document.getElementById("execution-ledger-list");
         if (snap.ledger.length > 0) {
           ledgerEl.replaceChildren();
@@ -1325,26 +1322,22 @@ ${
               entry.itemName +
               " · " +
               entry.durationMs +
-              "ms · " +
-              entry.llmTokensUsed +
-              " LLM tokens — ";
+              "ms · 0 monday AI credits — ";
             const span = document.createElement("span");
             span.textContent =
               entry.status === "executed"
-                ? "Wrote " +
+                ? "Updated " +
                   entry.changedColumnsCount +
                   " monday.com column(s): " +
                   JSON.stringify(entry.mutationsPayload)
                 : entry.status === "drift_detected"
-                  ? "Paused safely on schema drift before mutating board"
-                  : "Evaluated deterministically; values already up to date";
+                  ? "Paused safely on column rename before writing"
+                  : "Evaluated cleanly; values already up to date";
             box.append(strong, span);
             ledgerEl.append(box);
           });
         }
-      } catch {
-        // Ignore background refresh error
-      }
+      } catch {}
     }
 
     activateBtn.addEventListener("click", async () => {
@@ -1364,10 +1357,10 @@ ${
         if (res.ok) {
           showStatusBanner(
             "success",
-            "Recipe Activated in Durable Object SQLite",
-            'Incoming monday.com item and subitem webhooks will now execute "' +
+            "Formula Activated on Board",
+            'Incoming monday.com item and subitem updates will now run "' +
               currentCompiledAst.name +
-              '" deterministically in <5ms with 0 LLM tokens.'
+              '" in <5ms with 0 monday AI credits.'
           );
           await refreshBoardRuntime();
           selectTab(document.getElementById("tab-runtime"), false);
@@ -1405,12 +1398,12 @@ ${
         if (res.ok) {
           showStatusBanner(
             "success",
-            "Deterministic Webhook Executed in " + data.runtime.totalRuntimeMs + "ms (0 LLM Tokens)",
+            "Live Column Update Executed in " + data.runtime.totalRuntimeMs + "ms (0 monday AI credits)",
             "Evaluated " +
               data.runtime.evaluatedRecipes +
-              " active recipe(s) and generated " +
+              " active rule(s) and prepared " +
               data.runtime.executedMutations.length +
-              " monday.com GraphQL column mutation payload(s)."
+              " monday.com column update payload(s)."
           );
           await refreshBoardRuntime();
         }
@@ -1438,10 +1431,10 @@ ${
         if (res.ok) {
           showStatusBanner(
             "warn",
-            "Schema Drift Caught & Self-Healing Remap Proposed",
+            "Column Rename Caught & 1-Click Remap Ready",
             data.driftAlertsTriggered.length > 0
               ? data.driftAlertsTriggered[0].alertMessage
-              : "Column renamed in board schema. Activate a recipe referencing Total Burn to see drift pausing and 1-click healing."
+              : "Column renamed in board schema. Activate a rule referencing Total Burn to test 1-click column remapping."
           );
           await refreshBoardRuntime();
         }
@@ -1450,7 +1443,6 @@ ${
       }
     });
 
-    // monday.com Embedded Iframe Context Listener (postMessage handshake)
     if (window.parent && window.parent !== window) {
       window.addEventListener("message", (evt) => {
         if (evt.data && evt.data.method === "events" && evt.data.data && evt.data.data.boardId) {
@@ -1458,7 +1450,7 @@ ${
           boardIdInput.value = liveBoardId;
           const badge = document.getElementById("monday-sdk-status");
           badge.className = "pill pill-success";
-          badge.textContent = "Live monday.com Iframe Context Connected (Board " + liveBoardId + ")";
+          badge.textContent = "Live monday.com Board Connected (" + liveBoardId + ")";
           refreshBoardRuntime();
         }
       });
