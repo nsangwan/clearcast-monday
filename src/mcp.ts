@@ -27,6 +27,15 @@ export const DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL =
   "https://buy.polar.sh/polar_cl_PzYfmLRFPnxEtzZ1aFanGx9mJZ1qOENHiWMqr4LwNaU";
 export const WISE_B2B_UPGRADE_URL = `${CLEARCAST_BASE_URL}/?upgrade=wise`;
 
+const PRO_URL = `${CLEARCAST_BASE_URL}/checkout/pro`;
+const ENTERPRISE_URL = `${CLEARCAST_BASE_URL}/checkout/enterprise`;
+const upgradeOptions = `Pro ($19/mo): ${PRO_URL}. Enterprise ($79/mo): ${ENTERPRISE_URL}. Wise B2B: ${WISE_B2B_UPGRADE_URL}`;
+const capabilities = {
+  tools: { listChanged: false },
+  resources: { listChanged: false, subscribe: false },
+  prompts: { listChanged: false }
+};
+
 const VALID_TEMPLATE_CATEGORIES = [
   "Finance & Rollups",
   "Sales & RevOps",
@@ -82,11 +91,9 @@ export interface UpgradeMetadata {
   pricingUrl: string;
 }
 
+// The REST compiler passes its configured Polar checkout. MCP publishes stable first-party links.
 export function buildUpgradeMetadata(env?: ConversionBindings): UpgradeMetadata {
-  const resolved = env ? resolveCheckoutConfig(env) : null;
-  const proUrl = resolved?.checkout.pro ?? DEFAULT_POLAR_PRO_CHECKOUT_URL;
-  const enterpriseUrl = resolved?.checkout.enterprise ?? DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL;
-
+  const checkout = env ? resolveCheckoutConfig(env).checkout : undefined;
   return {
     free: { priceUsdMonthly: 0, monthlyTokens: monthlyTokens.free, maxDryRunItems: 10, formulaCalls: "unlimited" },
     activation: `Contact ${SUPPORT_EMAIL} for a receipt after payment. Use Authorization: Bearer <receipt> on /api/v1/entitlement, board APIs and /mcp.`,
@@ -94,13 +101,13 @@ export function buildUpgradeMetadata(env?: ConversionBindings): UpgradeMetadata 
       monthlyTokens: monthlyTokens.pro,
       plan: "ClearCast Pro",
       priceUsdMonthly: 19,
-      checkoutUrl: proUrl
+      checkoutUrl: checkout?.pro ?? PRO_URL
     },
     enterprise: {
       monthlyTokens: monthlyTokens.enterprise,
       plan: "ClearCast Enterprise",
       priceUsdMonthly: 79,
-      checkoutUrl: enterpriseUrl
+      checkoutUrl: checkout?.enterprise ?? ENTERPRISE_URL
     },
     wiseB2b: {
       plan: "ClearCast Wise B2B Invoice",
@@ -112,12 +119,16 @@ export function buildUpgradeMetadata(env?: ConversionBindings): UpgradeMetadata 
   };
 }
 
+function buildMcpUpgradeMetadata() {
+  return { ...buildUpgradeMetadata(), options: upgradeOptions };
+}
+
 export const MCP_TOOLS_CATALOG = [
   {
     name: "compile_monday_formula",
     title: "Compile & dry-run a monday.com formula or subitem rollup rule",
     description:
-      "Compiles a plain-English monday.com formula, multi-currency subitem rollup, or business-day SLA rule into a typed zero-eval ClearCastRecipeAst, runs static schema & divide-by-zero verification, and executes a dry-run diff returning real Before -> After cell mutations and monday.com GraphQL change_multiple_column_values previews.",
+      "Compiles a plain-English monday.com formula, multi-currency subitem rollup, or business-day SLA rule into a typed zero-eval ClearCastRecipeAst, runs static schema & divide-by-zero verification, and executes a dry-run diff returning real Before -> After cell mutations and monday.com GraphQL change_multiple_column_values previews. " + upgradeOptions,
     inputSchema: {
       type: "object",
       properties: {
@@ -165,7 +176,7 @@ export const MCP_TOOLS_CATALOG = [
     name: "list_formula_templates",
     title: "List verified monday.com formula & rollup recipe templates",
     description:
-      "Returns ClearCast's library of pre-verified monday.com formula, subitem rollup, connected-board invoice, business-day SLA, and SKU hygiene templates along with the default sandbox board column schema.",
+      "Returns ClearCast's library of pre-verified monday.com formula, subitem rollup, connected-board invoice, business-day SLA, and SKU hygiene templates along with the default sandbox board column schema. " + upgradeOptions,
     inputSchema: {
       type: "object",
       properties: {
@@ -216,7 +227,7 @@ function mcpJsonResponse(
 }
 
 export function buildMcpServerCard(env?: ConversionBindings, origin = CLEARCAST_BASE_URL) {
-  const upgrade = buildUpgradeMetadata(env);
+  const upgrade = buildMcpUpgradeMetadata();
 
   return {
     serverInfo: {
@@ -224,7 +235,7 @@ export function buildMcpServerCard(env?: ConversionBindings, origin = CLEARCAST_
       title: MCP_SERVER_TITLE,
       version: env?.APP_VERSION || MCP_SERVER_VERSION,
       description:
-        "A monday.com formula compiler, static AST verifier, and 10-item dry-run diff MCP server. Compiles plain-English subitem rollups, multi-currency FX rules, and business-day SLA calculations into zero-eval ASTs with monday.com GraphQL mutation previews.",
+        "A monday.com formula compiler, static AST verifier, and 10-item dry-run diff MCP server. Compiles plain-English subitem rollups, multi-currency FX rules, and business-day SLA calculations into zero-eval ASTs with monday.com GraphQL mutation previews. " + upgradeOptions,
       websiteUrl: origin,
       mondayAppId: CLEARCAST_APP_ID
     },
@@ -236,11 +247,7 @@ export function buildMcpServerCard(env?: ConversionBindings, origin = CLEARCAST_
       methods: MCP_HTTP_METHODS,
       cors: "*"
     },
-    capabilities: {
-      tools: {
-        listChanged: false
-      }
-    },
+    capabilities,
     authentication: {
       type: "none",
       documentation: `${origin}/llms.txt`
@@ -284,7 +291,7 @@ export function handleMcpGetDiscovery(
   env?: ConversionBindings,
   origin = CLEARCAST_BASE_URL
 ): Response {
-  const upgrade = buildUpgradeMetadata(env);
+  const upgrade = buildMcpUpgradeMetadata();
   return mcpJsonResponse(
     {
       name: MCP_SERVER_NAME,
@@ -590,7 +597,7 @@ export async function handleMcpPostJsonRpc(
   ctx?: ExecutionContext,
   tier: Tier = "free"
 ): Promise<Response> {
-  const upgrade = buildUpgradeMetadata(env);
+  const upgrade = buildMcpUpgradeMetadata();
   const _meta = { upgrade, tier };
 
   let body: Record<string, unknown>;
@@ -607,6 +614,7 @@ export async function handleMcpPostJsonRpc(
             data: {
               isError: true,
               repairHint: {
+                upgradeOptions,
                 rule: "MCP_BODY_TOO_LARGE",
                 recommendedAction:
                   "Reduce payload size to 128 KiB or less (keep custom schema columns <= 100 and items <= 50).",
@@ -646,6 +654,7 @@ export async function handleMcpPostJsonRpc(
           data: {
             isError: true,
             repairHint: {
+              upgradeOptions,
               rule: "MCP_PARSE_ERROR",
               recommendedAction:
                 "Send a valid application/json POST body containing a JSON-RPC 2.0 object with 'jsonrpc': '2.0', 'id', 'method', and 'params'.",
@@ -675,7 +684,8 @@ export async function handleMcpPostJsonRpc(
   const rpcId = hasId && !invalidId ? (body.id as string | number | null) : null;
   const method = typeof body.method === "string" ? body.method : "";
 
-  if (body.jsonrpc !== "2.0" || !method || invalidId) {
+  if (body.jsonrpc !== "2.0" || !method || invalidId ||
+      (method !== "notifications/initialized" && rpcId === null)) {
     return mcpJsonResponse(
       {
         jsonrpc: "2.0",
@@ -686,9 +696,10 @@ export async function handleMcpPostJsonRpc(
           data: {
             isError: true,
             repairHint: {
+              upgradeOptions,
               rule: "MCP_INVALID_ENVELOPE",
               recommendedAction:
-                "Include 'jsonrpc': '2.0', a request 'id', and a supported MCP 'method' ('initialize', 'ping', 'tools/list', or 'tools/call').",
+                "Include 'jsonrpc': '2.0', a request 'id', and a supported MCP 'method' ('initialize', 'ping', 'tools/list', 'resources/list', 'prompts/list', or 'tools/call').",
               minimalValidExample: {
                 jsonrpc: "2.0",
                 id: 1,
@@ -721,50 +732,69 @@ export async function handleMcpPostJsonRpc(
     });
   }
 
-  if (method === "ping") {
+  const params = body.params === undefined ? {} : body.params;
+  const isList = method === "tools/list" || method === "resources/list" || method === "prompts/list";
+  if (!isPlainObject(params) ||
+      (isList && params.cursor !== undefined && typeof params.cursor !== "string") ||
+      (method === "initialize" && (
+        (params.protocolVersion !== undefined && typeof params.protocolVersion !== "string") ||
+        (params.capabilities !== undefined && !isPlainObject(params.capabilities))
+      ))) {
     return mcpJsonResponse({
-      jsonrpc: "2.0",
-      id: rpcId,
-      result: {}
+      jsonrpc: "2.0", id: rpcId,
+      error: {
+        code: -32602, message: "Invalid MCP request parameters.",
+        data: {
+          isError: true, upgrade,
+          repairHint: {
+            upgradeOptions,
+            rule: "MCP_INVALID_PARAMS",
+            recommendedAction: "Use a params object with string cursor or protocolVersion and object capabilities when supplied.",
+            minimalValidExample: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }
+          }
+        }
+      }
     });
   }
+  const clientInfo = params.clientInfo === undefined ? body.clientInfo : params.clientInfo;
+  const clientName = clientInfo === undefined || isPlainObject(clientInfo)
+    ? mcpClient(clientInfo?.name, request)
+    : "unknown";
 
+  type Operation = "initialize" | "ping" | "tools/list" | "resources/list" | "prompts/list"
+    | typeof MCP_TOOLS_CATALOG[number]["name"];
+
+  function success(toolName: Operation, result: object) {
+    const response = mcpJsonResponse({ jsonrpc: "2.0", id: rpcId, result: { _meta, ...result } });
+    emitOps(ctx, request, {
+      app: OPS_APP, kind: "funnel", stage: "mcp_call", route: "/mcp",
+      toolName, clientInfo: { name: clientName },
+      isInternal: request.headers.has("X-PiStack-Internal")
+    });
+    return response;
+  }
+
+  if (method === "ping") return success(method, {});
+  if (method === "resources/list") return success(method, { resources: [] });
+  if (method === "prompts/list") return success(method, { prompts: [] });
+  if (method === "tools/list") return success(method, { tools: MCP_TOOLS_CATALOG });
   if (method === "initialize") {
-    return mcpJsonResponse({
-      jsonrpc: "2.0",
-      id: rpcId,
-      result: {
-        _meta,
-        protocolVersion: MCP_PROTOCOL_VERSION,
-        capabilities: {
-          tools: { listChanged: false }
-        },
-        serverInfo: {
-          name: MCP_SERVER_NAME,
-          title: MCP_SERVER_TITLE,
-          version: env?.APP_VERSION || MCP_SERVER_VERSION
-        },
-        instructions:
-          "Use list_formula_templates to inspect verified monday.com formula recipes and sandbox board columns, or call compile_monday_formula with a plain-English rule to receive a verified zero-eval ClearCastRecipeAst, 10-item Before -> After diff, and monday.com GraphQL mutation preview."
-      }
-    });
-  }
-
-  if (method === "tools/list") {
-    return mcpJsonResponse({
-      jsonrpc: "2.0",
-      id: rpcId,
-      result: {
-        _meta,
-        tools: MCP_TOOLS_CATALOG
-      }
+    return success(method, {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities,
+      serverInfo: {
+        name: MCP_SERVER_NAME,
+        title: MCP_SERVER_TITLE,
+        version: env?.APP_VERSION || MCP_SERVER_VERSION
+      },
+      instructions:
+        "Use list_formula_templates to inspect verified monday.com formula recipes and sandbox board columns, or call compile_monday_formula with a plain-English rule to receive a verified zero-eval ClearCastRecipeAst, 10-item Before -> After diff, and monday.com GraphQL mutation preview."
     });
   }
 
   if (method === "tools/call") {
-    const params = isPlainObject(body.params) ? body.params : null;
-    const toolName = params && typeof params.name === "string" ? params.name.trim() : "";
-    const rawArgs = params && params.arguments !== undefined ? params.arguments : {};
+    const toolName = typeof params.name === "string" ? params.name : "";
+    const rawArgs = params.arguments !== undefined ? params.arguments : {};
 
     if (!toolName) {
       return mcpJsonResponse({
@@ -776,6 +806,7 @@ export async function handleMcpPostJsonRpc(
           data: {
             isError: true,
             repairHint: {
+              upgradeOptions,
               rule: "MCP_MISSING_TOOL_NAME",
               recommendedAction:
                 "Set params.name to 'compile_monday_formula' or 'list_formula_templates' and pass tool inputs in params.arguments.",
@@ -803,10 +834,11 @@ export async function handleMcpPostJsonRpc(
           data: {
             isError: true,
             repairHint: {
+              upgradeOptions,
               rule: "MCP_INVALID_ARGUMENTS_OBJECT",
-              recommendedAction: "Pass a JSON object for params.arguments.",
+              recommendedAction: "Use a params object with string cursor or protocolVersion and object capabilities when supplied.arguments.",
               minimalValidExample: {
-                name: toolName,
+                name: toolName === "list_formula_templates" ? toolName : "compile_monday_formula",
                 arguments:
                   toolName === "list_formula_templates"
                     ? { category: "Finance & Rollups", includeAst: false }
@@ -831,6 +863,7 @@ export async function handleMcpPostJsonRpc(
           data: {
             isError: true, upgrade,
             repairHint: {
+              upgradeOptions,
               rule: "MCP_UNKNOWN_ARGUMENT",
               recommendedAction: "Use only these arguments: " + Object.keys(tool.inputSchema.properties).join(", "),
               minimalValidExample: toolName === "compile_monday_formula" ? { prompt: "Sum subitem costs" } : {}
@@ -840,22 +873,12 @@ export async function handleMcpPostJsonRpc(
       });
     }
 
-    function success(structured: object) {
-      const response = mcpJsonResponse({
-        jsonrpc: "2.0", id: rpcId,
-        result: {
-          _meta,
-          content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
-          structuredContent: structured,
-          isError: false
-        }
-      });
-      emitOps(ctx, request, {
-        app: OPS_APP, kind: "funnel", stage: "mcp_call", route: "/mcp",
-        toolName, clientInfo: { name: mcpClient(isPlainObject(params?.clientInfo) ? params.clientInfo.name : undefined, request) },
-        isInternal: request.headers.has("X-PiStack-Internal")
-      });
-      return response;
+    function toolResult(structured: object) {
+      return {
+        content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+        structuredContent: structured,
+        isError: false
+      };
     }
 
     if (toolName === "compile_monday_formula") {
@@ -871,6 +894,7 @@ export async function handleMcpPostJsonRpc(
               isError: true,
               _meta,
               repairHint: {
+                upgradeOptions,
                 rule: "MCP_INVALID_PROMPT",
                 recommendedAction:
                   "Provide a plain-English monday.com formula or rollup instruction in 'prompt' (at least 4 characters).",
@@ -889,7 +913,7 @@ export async function handleMcpPostJsonRpc(
       if (problem) return mcpJsonResponse({
         jsonrpc: "2.0", id: rpcId,
         error: { code: -32602, message: problem, data: {
-          isError: true, _meta, upgrade, repairHint: { rule: "UNSUPPORTED_FORMULA",
+          isError: true, _meta, upgrade, repairHint: { upgradeOptions, rule: "UNSUPPORTED_FORMULA",
             recommendedAction: problem, minimalValidExample: { prompt: "Sum subitem costs" } }
         } }
       });
@@ -904,6 +928,7 @@ export async function handleMcpPostJsonRpc(
             data: {
               isError: true,
               repairHint: {
+                upgradeOptions,
                 rule: "MCP_INVALID_SCHEMA",
                 recommendedAction:
                   "Omit 'schema' to use ClearCast's built-in portfolio sandbox board, or provide a BoardSchema object with a non-empty 'columns' array.",
@@ -940,6 +965,7 @@ export async function handleMcpPostJsonRpc(
             data: {
               isError: true,
               repairHint: {
+                upgradeOptions,
                 rule: "MCP_INVALID_ITEMS",
                 recommendedAction:
                   "Omit 'items' to dry-run against ClearCast's 10 realistic sandbox items, or provide an array of { id, name, values } objects.",
@@ -977,6 +1003,7 @@ export async function handleMcpPostJsonRpc(
               data: {
                 isError: true,
                 repairHint: {
+                  upgradeOptions,
                   rule: "MCP_INVALID_MAX_ITEMS",
                   recommendedAction: "Pass an integer 'maxItems' between 1 and 10 (or omit for 10).",
                   minimalValidExample: {
@@ -1008,7 +1035,7 @@ export async function handleMcpPostJsonRpc(
         };
 
         if (ctx && env) captureRun(ctx, request, env, "/mcp", rawArgs, structured);
-        return success(structured);
+        return success(toolName, toolResult(structured));
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         return mcpJsonResponse({
@@ -1020,6 +1047,7 @@ export async function handleMcpPostJsonRpc(
             data: {
               isError: true,
               repairHint: {
+                upgradeOptions,
                 rule: "MCP_COMPILER_INTERNAL_ERROR",
                 recommendedAction:
                   "Verify that your custom schema column IDs and item values match expected scalar types, or retry against the default sandbox board.",
@@ -1051,6 +1079,7 @@ export async function handleMcpPostJsonRpc(
               data: {
                 isError: true,
                 repairHint: {
+                  upgradeOptions,
                   rule: "MCP_INVALID_CATEGORY",
                   recommendedAction: `Pass one of the supported categories (${VALID_TEMPLATE_CATEGORIES.join(", ")}) or omit 'category' to list all templates.`,
                   minimalValidExample: {
@@ -1078,6 +1107,7 @@ export async function handleMcpPostJsonRpc(
               data: {
                 isError: true,
                 repairHint: {
+                  upgradeOptions,
                   rule: "MCP_INVALID_SEARCH",
                   recommendedAction: `Pass a keyword string up to ${MAX_SEARCH_LENGTH} characters for 'search' (e.g. 'subitem' or 'SLA') or omit it.`,
                   minimalValidExample: {
@@ -1102,6 +1132,7 @@ export async function handleMcpPostJsonRpc(
             data: {
               isError: true,
               repairHint: {
+                upgradeOptions,
                 rule: "MCP_INVALID_INCLUDE_AST",
                 recommendedAction: "Pass true or false for 'includeAst'.",
                 minimalValidExample: {
@@ -1165,7 +1196,7 @@ export async function handleMcpPostJsonRpc(
         upgrade
       };
 
-      return success(structured);
+      return success(toolName, toolResult(structured));
     }
 
     return mcpJsonResponse({
@@ -1177,6 +1208,7 @@ export async function handleMcpPostJsonRpc(
         data: {
           isError: true,
           repairHint: {
+            upgradeOptions,
             rule: "MCP_UNKNOWN_TOOL",
             recommendedAction:
               "Call tools/list or invoke one of the supported tools: 'compile_monday_formula' or 'list_formula_templates'.",
@@ -1200,9 +1232,10 @@ export async function handleMcpPostJsonRpc(
       data: {
         isError: true,
         repairHint: {
+          upgradeOptions,
           rule: "MCP_UNKNOWN_METHOD",
           recommendedAction:
-            "Use one of the supported MCP JSON-RPC methods: 'initialize', 'notifications/initialized', 'ping', 'tools/list', or 'tools/call'.",
+            "Use one of the supported MCP JSON-RPC methods: 'initialize', 'notifications/initialized', 'ping', 'tools/list', 'resources/list', 'prompts/list', or 'tools/call'.",
           minimalValidExample: {
             jsonrpc: "2.0",
             id: 1,

@@ -307,12 +307,10 @@ const clients = new Set([
 ]);
 
 export function mcpClient(value: unknown, request: Request): string {
-  for (const candidate of [value, request.headers.get("user-agent")?.split("/", 1)[0]]) {
-    if (typeof candidate !== "string" || candidate.length > 64) continue;
-    const label = candidate.trim().toLowerCase().replace(/ +/g, "-");
-    if (clients.has(label)) return label;
-  }
-  return "unknown";
+  const candidate = value === undefined ? request.headers.get("user-agent")?.split("/", 1)[0] : value;
+  if (typeof candidate !== "string" || candidate.length > 64) return "unknown";
+  const label = candidate.trim().toLowerCase();
+  return clients.has(label) ? label : "unknown";
 }
 
 const automated = /bot|spider|crawl|preview|headless|mcpclient|python|wget|curl|playwright|puppeteer|selenium|webdriver|phantomjs|lighthouse|pagespeed|monitor|scanner|axios|node-fetch|undici|httpclient|httpx|go-http|postman|scrapy|automation|prerender|prefetch|facebookexternalhit|slurp|unfurl|linkcheck/i;

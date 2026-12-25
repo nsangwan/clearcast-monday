@@ -9,6 +9,17 @@ import {
   WISE_B2B_UPGRADE_URL
 } from "../src/mcp";
 
+const proUrl = "https://clearcast.pistacks.com/checkout/pro";
+const enterpriseUrl = "https://clearcast.pistacks.com/checkout/enterprise";
+
+function expectUpgrade(value: unknown) {
+  const text = JSON.stringify(value);
+  for (const term of ["Pro", "$19/mo", proUrl, "Enterprise", "$79/mo", enterpriseUrl, "Wise B2B", WISE_B2B_UPGRADE_URL]) {
+    expect(text).toContain(term);
+  }
+  expect(text).not.toMatch(/workbench|deterministic|non-summing|Socrata|strictly unbundled|evidence graph|discrepancy sheet|co-pilot/i);
+}
+
 async function dispatch(request: Request, customEnv: Env = env): Promise<Response> {
   const ctx = createExecutionContext();
   const res = await worker.fetch(request, customEnv, ctx);
@@ -79,8 +90,8 @@ describe("MCP Discovery: /.well-known/mcp/server-card.json & /llms.txt", () => {
     expect(card.serverInfo.name).toBe("clearcast-monday");
     expect(card.mcpEndpoint).toBe("https://clearcast.pistacks.com/mcp");
     expect(card.transport.type).toBe("streamable-http");
-    expect(card.pricing.proCheckoutUrl).toBe(DEFAULT_POLAR_PRO_CHECKOUT_URL);
-    expect(card.pricing.enterpriseCheckoutUrl).toBe(DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL);
+    expect(card.pricing.proCheckoutUrl).toBe(proUrl);
+    expect(card.pricing.enterpriseCheckoutUrl).toBe(enterpriseUrl);
     expect(card.pricing.wiseB2bInvoiceUrl).toBe(WISE_B2B_UPGRADE_URL);
     expect(card.tools.map((t) => t.name)).toEqual([
       "compile_monday_formula",
@@ -174,7 +185,7 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
       })
     );
     expect(pingRes.status).toBe(200);
-    expect(await pingRes.json()).toEqual({ jsonrpc: "2.0", id: "p1", result: {} });
+    expect(await pingRes.json()).toMatchObject({ jsonrpc: "2.0", id: "p1", result: { _meta: { tier: "free" } } });
 
     // tools/list
     const listRes = await dispatch(
@@ -210,7 +221,7 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
             id: 10,
             method: "tools/call",
             params: {
-              clientInfo: { name: "Claude Desktop", version: "private@example.org" },
+              clientInfo: { name: " Claude-Desktop ", version: "private@example.org" },
               name: "compile_monday_formula",
               arguments: {
                 prompt:
@@ -254,11 +265,11 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
       expect(rpc.result.structuredContent.dryRun.itemsChanged).toBeGreaterThan(0);
       expect(rpc.result.structuredContent.upgrade.pro.priceUsdMonthly).toBe(19);
       expect(rpc.result.structuredContent.upgrade.pro.checkoutUrl).toBe(
-        DEFAULT_POLAR_PRO_CHECKOUT_URL
+        proUrl
       );
       expect(rpc.result.structuredContent.upgrade.enterprise.priceUsdMonthly).toBe(79);
       expect(rpc.result.structuredContent.upgrade.enterprise.checkoutUrl).toBe(
-        DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL
+        enterpriseUrl
       );
       expect(rpc.result.structuredContent.upgrade.wiseB2b.upgradeUrl).toBe(WISE_B2B_UPGRADE_URL);
 
@@ -339,10 +350,10 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
       0
     );
     expect(rpc.result.structuredContent.upgrade.pro.checkoutUrl).toBe(
-      DEFAULT_POLAR_PRO_CHECKOUT_URL
+      proUrl
     );
     expect(rpc.result.structuredContent.upgrade.enterprise.checkoutUrl).toBe(
-      DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL
+      enterpriseUrl
     );
     expect(rpc.result.structuredContent.upgrade.wiseB2b.upgradeUrl).toBe(WISE_B2B_UPGRADE_URL);
   });
@@ -379,9 +390,9 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
     expect(rpc.error.data.isError).toBe(true);
     expect(rpc.error.data.repairHint.rule).toBe("MCP_PARSE_ERROR");
     expect(rpc.error.data.repairHint.minimalValidExample).toBeDefined();
-    expect(rpc.error.data.upgrade.pro.checkoutUrl).toBe(DEFAULT_POLAR_PRO_CHECKOUT_URL);
+    expect(rpc.error.data.upgrade.pro.checkoutUrl).toBe(proUrl);
     expect(rpc.error.data.upgrade.enterprise.checkoutUrl).toBe(
-      DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL
+      enterpriseUrl
     );
     expect(rpc.error.data.upgrade.wiseB2b.upgradeUrl).toBe(WISE_B2B_UPGRADE_URL);
   });
@@ -425,9 +436,9 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
     expect(rpcPrompt.error.data.isError).toBe(true);
     expect(rpcPrompt.error.data.repairHint.rule).toBe("MCP_INVALID_PROMPT");
     expect(rpcPrompt.error.data.repairHint.minimalValidExample.prompt.length).toBeGreaterThan(10);
-    expect(rpcPrompt.error.data.upgrade.pro.checkoutUrl).toBe(DEFAULT_POLAR_PRO_CHECKOUT_URL);
+    expect(rpcPrompt.error.data.upgrade.pro.checkoutUrl).toBe(proUrl);
     expect(rpcPrompt.error.data.upgrade.enterprise.checkoutUrl).toBe(
-      DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL
+      enterpriseUrl
     );
     expect(rpcPrompt.error.data.upgrade.wiseB2b.upgradeUrl).toBe(WISE_B2B_UPGRADE_URL);
 
@@ -459,7 +470,7 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
     };
     expect(rpcCat.error.code).toBe(-32602);
     expect(rpcCat.error.data.repairHint.rule).toBe("MCP_INVALID_CATEGORY");
-    expect(rpcCat.error.data.upgrade.pro.checkoutUrl).toBe(DEFAULT_POLAR_PRO_CHECKOUT_URL);
+    expect(rpcCat.error.data.upgrade.pro.checkoutUrl).toBe(proUrl);
   });
 
   it("compiles and dry-runs against valid custom schema and items including subitems", async () => {
@@ -815,7 +826,7 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 46,
-          method: "resources/list",
+          method: "unsupported/list",
           params: {}
         })
       })
@@ -835,19 +846,76 @@ describe("MCP conversion", () => {
     }));
   }
 
-  it("returns upgrade metadata on all successes and counts only valid tool calls", async () => {
+  it("attributes each discovery method and tool once, without private client data", async () => {
+    const { events, spy } = mockOpsFetch();
+    try {
+      const operations = ["initialize", "tools/list", "resources/list", "prompts/list", "ping",
+        "compile_monday_formula", "list_formula_templates"];
+      for (const name of operations) {
+        const clientInfo = { name: "codex-mcp-client", version: "private@example.org" };
+        const isTool = name.includes("_");
+        const res = await rpc(isTool ? "tools/call" : name, isTool ? {
+          name, clientInfo, arguments: name === "compile_monday_formula" ? { prompt: "Sum subitem costs" } : {}
+        } : { clientInfo });
+        const { result } = await res.json<{ result: { _meta: { upgrade: unknown }; tools?: { description: string }[] } }>();
+        expectUpgrade(result._meta.upgrade);
+        if (name === "resources/list") expect(result).toMatchObject({ resources: [] });
+        if (name === "prompts/list") expect(result).toMatchObject({ prompts: [] });
+        if (name === "tools/list") {
+          expect(result.tools).toHaveLength(2);
+          result.tools?.forEach(tool => expectUpgrade(tool.description));
+        }
+      }
+      expect(events).toEqual(operations.map(toolName => ({
+        app: "clearcast-monday", kind: "funnel", stage: "mcp_call", route: "/mcp",
+        toolName, clientInfo: { name: "codex-mcp-client" }, isInternal: false
+      })));
+    } finally { spy.mockRestore(); }
+  });
+
+  it("does not replace an untrusted client name with a known User-Agent", async () => {
+    const { events, spy } = mockOpsFetch();
+    try {
+      await dispatch(new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST", headers: { "x-ops-telemetry-test": "1", "User-Agent": "codex/1" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "ping", params: { clientInfo: { name: "private@example.org" } } })
+      }));
+      expect(events).toMatchObject([{ toolName: "ping", clientInfo: { name: "unknown" } }]);
+      expect(JSON.stringify(spy.mock.calls)).not.toContain("private");
+    } finally { spy.mockRestore(); }
+  });
+
+  it("ignores notifications, malformed envelopes, invalid params and unknown operations", async () => {
+    const { events, spy } = mockOpsFetch();
+    try {
+      for (const body of ["{", '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+        '{"jsonrpc":"2.0","method":"ping"}', '{"jsonrpc":"2.0","id":null,"method":"tools/list"}',
+        '{"jsonrpc":"2.0","id":1,"method":"resources/list","params":[]}']) {
+        await dispatch(new Request("https://clearcast.pistacks.com/mcp", {
+          method: "POST", headers: { "x-ops-telemetry-test": "1" }, body
+        }));
+      }
+      await rpc("initialize", { capabilities: [] });
+      await rpc("prompts/list", { cursor: 42 });
+      await rpc("private@example.org");
+      await rpc("tools/call", { name: "private@example.org" });
+      await rpc("tools/call", {});
+      expect(events).toEqual([]);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("returns upgrade metadata and counts only successful requests", async () => {
     const { events, spy } = mockOpsFetch();
     try {
       for (const [method, params] of [
-        ["initialize", {}], ["tools/list", {}],
         ["tools/call", { name: "compile_monday_formula", arguments: { prompt: "Sum subitem costs" } }],
         ["tools/call", { name: "list_formula_templates", clientInfo: { name: "alice@example.org" } }]
       ] as const) {
         expect(await (await rpc(method, params)).json()).toMatchObject({
           result: { _meta: { tier: "free", upgrade: {
             free: { maxDryRunItems: 10, monthlyTokens: 50000 },
-            pro: { priceUsdMonthly: 19, checkoutUrl: DEFAULT_POLAR_PRO_CHECKOUT_URL },
-            enterprise: { priceUsdMonthly: 79, checkoutUrl: DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL },
+            pro: { priceUsdMonthly: 19, checkoutUrl: proUrl },
+            enterprise: { priceUsdMonthly: 79, checkoutUrl: enterpriseUrl },
             wiseB2b: { intakeEndpoint: "https://clearcast.pistacks.com/api/v1/lead" }
           } } }
         });
@@ -856,12 +924,16 @@ describe("MCP conversion", () => {
         { prompt: "hello", items: [{ id: "1", name: "item", values: { bad: {} } }] },
         { prompt: "hello", schema: { columns: [{ id: "x", title: "X", type: "text", unit: 1 }] } },
         { prompt: "hello", extra: true }, null]) {
-        expect(await (await rpc("tools/call", { name: "compile_monday_formula", arguments: args })).json())
-          .toMatchObject({ error: { code: -32602, data: { repairHint: { recommendedAction: expect.any(String) } } } });
+        const res = await rpc("tools/call", { name: "compile_monday_formula", arguments: args });
+        const { error } = await res.json<{ error: { data: { repairHint: unknown } } }>();
+        expect(error).toMatchObject({ code: -32602, data: { repairHint: { recommendedAction: expect.any(String) } } });
+        expectUpgrade(error.data.repairHint);
       }
       for (const args of [{ category: "bad" }, { includeAst: 1 }, { unexpected: false }]) {
-        expect(await (await rpc("tools/call", { name: "list_formula_templates", arguments: args })).json())
-          .toMatchObject({ error: { code: -32602, data: { repairHint: { recommendedAction: expect.any(String) } } } });
+        const res = await rpc("tools/call", { name: "list_formula_templates", arguments: args });
+        const { error } = await res.json<{ error: { data: { repairHint: unknown } } }>();
+        expect(error).toMatchObject({ code: -32602, data: { repairHint: { recommendedAction: expect.any(String) } } });
+        expectUpgrade(error.data.repairHint);
       }
       expect(events.filter(e => e.stage === "mcp_call")).toMatchObject([
         { toolName: "compile_monday_formula", clientInfo: { name: "unknown" } },

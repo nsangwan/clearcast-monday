@@ -680,6 +680,6 @@ it("keeps public pages and MCP discovery free of banned copy and cold-load conve
         expect(body).toMatch(/href="\/checkout\/pro"[^>]*>Get Pro · \$19\/mo<\/a>\s*<details class="price-feedback">/);
       }
     }
-    expect(events).toHaveLength(0);
+    expect(events).toMatchObject([{ stage: "mcp_call", route: "/mcp", toolName: "tools/list" }]);
   } finally { spy.mockRestore(); }
 });
