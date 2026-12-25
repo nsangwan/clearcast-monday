@@ -13,6 +13,22 @@ import {
 } from "./verifier";
 
 export const MAX_HIDDEN_VERIFIER_TURNS = 3;
+export const WORKERS_AI_TURN_TIMEOUT_MS = 3500;
+export const WORKERS_AI_TOTAL_BUDGET_MS = 4500;
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 export interface AiTextGenerator {
   generateJsonAst(args: {
@@ -209,17 +225,26 @@ export async function compileAndVerifyRecipe(
 
   if (req.aiGenerator) {
     const systemPrompt = buildCompilerSystemPrompt(req.schema);
+    const aiDeadline = Date.now() + WORKERS_AI_TOTAL_BUDGET_MS;
     let feedbackContext = req.previousAst
       ? `Existing AST to refine:\n${JSON.stringify(req.previousAst)}\n\nUser steering request: ${req.prompt}`
       : `User automation request: ${req.prompt}`;
 
     for (let turn = 1; turn <= MAX_HIDDEN_VERIFIER_TURNS; turn++) {
+      const remainingMs = aiDeadline - Date.now();
+      if (remainingMs <= 0) {
+        break;
+      }
       try {
-        const aiOut = await req.aiGenerator.generateJsonAst({
-          systemPrompt,
-          userPrompt: feedbackContext,
-          turn
-        });
+        const aiOut = await withTimeout(
+          req.aiGenerator.generateJsonAst({
+            systemPrompt,
+            userPrompt: feedbackContext,
+            turn
+          }),
+          Math.min(WORKERS_AI_TURN_TIMEOUT_MS, remainingMs),
+          `Workers AI compile turn ${turn}`
+        );
         totalTokensUsed += aiOut.tokensUsed;
 
         const candidate = extractJsonObjectFromText(aiOut.rawText);

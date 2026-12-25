@@ -214,7 +214,7 @@ export async function handleIntentPost(
     currency = input.currency.trim().toUpperCase() as BillingCurrency;
   }
 
-  const contextParts = [source || "workbench", tier, currency].filter(Boolean);
+  const contextParts = [source || "studio", tier, currency].filter(Boolean);
   if (request.headers.get("X-PiStack-Internal") !== "1") {
     emitOps(ctx, request, {
       app: OPS_APP,

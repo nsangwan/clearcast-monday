@@ -13,7 +13,7 @@ import {
   type ClearCastRecipeAst,
   type MondayBoardItem
 } from "../src/ast";
-import { DEFAULT_SANDBOX_SCHEMA } from "../src/data/sandbox-board";
+import { DEFAULT_SANDBOX_ITEMS, DEFAULT_SANDBOX_SCHEMA } from "../src/data/sandbox-board";
 
 function singleNumericRecipe(expression: AstExpr): ClearCastRecipeAst {
   return {
@@ -314,6 +314,58 @@ describe("Granular Operator, Edge-Case Safety & API Contract Verification", () =
     const data = (await res.json()) as { ok: boolean; schema: { boardName: string } };
     expect(data.ok).toBe(true);
     expect(data.schema.boardName).toBe("Enterprise RevOps Custom Board");
+  });
+
+  it("POST /api/v1/compile returns structured 400 JSON for malformed JSON, null values, and null arrays", async () => {
+    const cases: Array<{ body: string; rule: string }> = [
+      { body: "{bad json", rule: "INVALID_BODY" },
+      { body: JSON.stringify({ values: null }), rule: "PROMPT_TOO_SHORT" },
+      { body: JSON.stringify({ prompt: "rollup subitems", items: null }), rule: "INVALID_ITEMS" },
+      {
+        body: JSON.stringify({
+          prompt: "rollup subitems",
+          items: [{ id: "item-1", name: "Test", values: null }]
+        }),
+        rule: "INVALID_ITEMS"
+      },
+      { body: JSON.stringify({ prompt: "rollup subitems", schema: null }), rule: "INVALID_SCHEMA" },
+      {
+        body: JSON.stringify({
+          prompt: "rollup subitems",
+          schema: { boardId: "b1", boardName: "B1", columns: null }
+        }),
+        rule: "INVALID_SCHEMA"
+      }
+    ];
+    for (const tc of cases) {
+      const res = await exports.default.fetch("https://clearcast-monday.example.com/api/v1/compile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: tc.body
+      });
+      expect(res.status).toBe(400);
+      const data = (await res.json()) as { repairHint?: { rule?: string }; error?: string };
+      expect(data.repairHint?.rule).toBe(tc.rule);
+      expect(typeof data.error).toBe("string");
+    }
+  });
+
+  it("compileAndVerifyRecipe falls back to pattern compiler when AI hangs past timeout", async () => {
+    const { compileAndVerifyRecipe } = await import("../src/compiler/compiler");
+    const started = Date.now();
+    const res = await compileAndVerifyRecipe({
+      prompt: "rollup subitems",
+      schema: DEFAULT_SANDBOX_SCHEMA,
+      items: DEFAULT_SANDBOX_ITEMS,
+      aiGenerator: {
+        generateJsonAst: () => new Promise(() => {})
+      }
+    });
+    const elapsed = Date.now() - started;
+    expect(res.compilerEngine).toBe("pattern_compiler_verified");
+    expect(res.verification.valid).toBe(true);
+    expect(res.dryRun.itemsEvaluated).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThan(6000);
   });
 
   it("unknown routes return structured 404 JSON listing documented endpoints", async () => {
