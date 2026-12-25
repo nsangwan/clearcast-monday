@@ -11,7 +11,7 @@ import {
   type ConversionBindings
 } from "./conversion";
 import { DEFAULT_SANDBOX_ITEMS, DEFAULT_SANDBOX_SCHEMA } from "./data/sandbox-board";
-import { OPS_APP, emitOps } from "./opsTelemetry";
+import { OPS_APP, emitOps, mcpClient } from "./opsTelemetry";
 import { VERIFIED_RECIPE_TEMPLATES, type VerifiedRecipeTemplate } from "./templates/recipes";
 import { CLEARCAST_APP_ID, CLEARCAST_BASE_URL, SUPPORT_EMAIL } from "./ui/marketplace";
 
@@ -59,7 +59,7 @@ export const MCP_CORS_HEADERS: Readonly<Record<string, string>> = {
 };
 
 export interface UpgradeMetadata {
-  free: { priceUsdMonthly: number; monthlyTokens: number; maxDryRunItems: number; deterministicCalls: string };
+  free: { priceUsdMonthly: number; monthlyTokens: number; maxDryRunItems: number; formulaCalls: string };
   activation: string;
   pro: {
     plan: string;
@@ -88,7 +88,7 @@ export function buildUpgradeMetadata(env?: ConversionBindings): UpgradeMetadata 
   const enterpriseUrl = resolved?.checkout.enterprise ?? DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL;
 
   return {
-    free: { priceUsdMonthly: 0, monthlyTokens: monthlyTokens.free, maxDryRunItems: 10, deterministicCalls: "unlimited" },
+    free: { priceUsdMonthly: 0, monthlyTokens: monthlyTokens.free, maxDryRunItems: 10, formulaCalls: "unlimited" },
     activation: `Contact ${SUPPORT_EMAIL} for a receipt after payment. Use Authorization: Bearer <receipt> on /api/v1/entitlement, board APIs and /mcp.`,
     pro: {
       monthlyTokens: monthlyTokens.pro,
@@ -117,7 +117,7 @@ export const MCP_TOOLS_CATALOG = [
     name: "compile_monday_formula",
     title: "Compile & dry-run a monday.com formula or subitem rollup rule",
     description:
-      "Compiles a plain-English monday.com formula, multi-currency subitem rollup, or business-day SLA rule into a typed zero-eval ClearCastRecipeAst, runs static schema & divide-by-zero verification, and executes a deterministic dry-run diff returning real Before -> After cell mutations and monday.com GraphQL change_multiple_column_values previews.",
+      "Compiles a plain-English monday.com formula, multi-currency subitem rollup, or business-day SLA rule into a typed zero-eval ClearCastRecipeAst, runs static schema & divide-by-zero verification, and executes a dry-run diff returning real Before -> After cell mutations and monday.com GraphQL change_multiple_column_values previews.",
     inputSchema: {
       type: "object",
       properties: {
@@ -224,7 +224,7 @@ export function buildMcpServerCard(env?: ConversionBindings, origin = CLEARCAST_
       title: MCP_SERVER_TITLE,
       version: env?.APP_VERSION || MCP_SERVER_VERSION,
       description:
-        "Deterministic monday.com formula compiler, static AST verifier, and 10-item dry-run diff MCP server. Compiles plain-English subitem rollups, multi-currency FX rules, and business-day SLA calculations into zero-eval ASTs with monday.com GraphQL mutation previews.",
+        "A monday.com formula compiler, static AST verifier, and 10-item dry-run diff MCP server. Compiles plain-English subitem rollups, multi-currency FX rules, and business-day SLA calculations into zero-eval ASTs with monday.com GraphQL mutation previews.",
       websiteUrl: origin,
       mondayAppId: CLEARCAST_APP_ID
     },
@@ -256,7 +256,7 @@ export function buildMcpServerCard(env?: ConversionBindings, origin = CLEARCAST_
     },
     pricing: {
       freeTier:
-        "Free ($0/mo) with unlimited deterministic MCP formula compilation, static AST verification, and 10-item dry-run diffs",
+        "Free ($0/mo) with unlimited MCP formula compilation, static AST verification, and 10-item dry-run diffs",
       proPlan: "ClearCast Pro ($19/mo)",
       proCheckoutUrl: upgrade.pro.checkoutUrl,
       enterprisePlan: "ClearCast Enterprise ($79/mo)",
@@ -851,7 +851,9 @@ export async function handleMcpPostJsonRpc(
         }
       });
       emitOps(ctx, request, {
-        app: OPS_APP, kind: "funnel", stage: "mcp_call", route: "/mcp", context: "tool:" + toolName
+        app: OPS_APP, kind: "funnel", stage: "mcp_call", route: "/mcp",
+        toolName, clientInfo: { name: mcpClient(isPlainObject(params?.clientInfo) ? params.clientInfo.name : undefined, request) },
+        isInternal: request.headers.has("X-PiStack-Internal")
       });
       return response;
     }

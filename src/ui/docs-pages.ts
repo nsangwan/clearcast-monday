@@ -34,7 +34,7 @@ function wrapProseDocument(args: {
 
 export function renderHowToUsePage(): string {
   return wrapProseDocument({
-    title: "Setup Guide & Deterministic AST Reference",
+    title: "Setup Guide & AST Reference",
     activePath: "/how-to-use",
     description:
       "How to install ClearCast on monday.com, compile plain-English subitem and cross-board formulas, verify 10-item diffs, and run zero-token webhooks.",
@@ -56,10 +56,10 @@ export function renderHowToUsePage(): string {
       <ul>
         <li><strong>Static Schema &amp; Type Verification:</strong> Every parent column ID, subitem column ID, connected-board column ID, output type (<code>numbers</code>, <code>status</code>, <code>date</code>, <code>text</code>), and allowed status label is verified statically before you can activate a rule.</li>
         <li><strong>Up to 3 Hidden Verifier Self-Repair Turns:</strong> If an AI draft references a column title instead of ID or misses a zero-division guard, the verifier repairs it automatically before rendering your preview.</li>
-        <li><strong>10-Item Deterministic Diff Table:</strong> Inspect exact <em>Before → After</em> cell mutations and edge-case warnings (zero-budget items, 0 matching subitems, currency rate conversions) before touching live monday.com rows.</li>
+        <li><strong>10-Item Diff Table:</strong> Inspect exact <em>Before → After</em> cell mutations and edge-case warnings (zero-budget items, 0 matching subitems, currency rate conversions) before touching live monday.com rows.</li>
       </ul>
 
-      <h2>3. Safe Deterministic AST Operators (Zero <code>eval()</code>)</h2>
+      <h2>3. Safe AST Operators (Zero <code>eval()</code>)</h2>
       <ul>
         <li><strong>Arithmetic &amp; Guards:</strong> <code>ADD</code>, <code>SUB</code>, <code>MUL</code>, <code>DIV</code> (mandatory <code>onDivideByZero</code> fallback), <code>PCT</code>, <code>ROUND</code>, <code>MIN</code>, <code>MAX</code>, <code>CLAMP</code>.</li>
         <li><strong>Filtered Subitem &amp; Connected-Board Aggregations:</strong> <code>SUM_WHERE</code>, <code>AVG_WHERE</code>, <code>COUNT_WHERE</code>, <code>ANY_WHERE</code>, <code>ALL_WHERE</code> with multi-currency conversion maps.</li>
@@ -69,7 +69,7 @@ export function renderHowToUsePage(): string {
       </ul>
 
       <h2>4. Zero-Token &lt;5ms Webhook Runtime &amp; Self-Healing Schema Drift</h2>
-      <p>Once activated, your compiled JSON AST lives in an isolated per-board SQLite Durable Object (<code>FormulaBoardDO</code>). Incoming webhooks execute pure deterministic TypeScript in under 5 milliseconds with <strong>zero LLM tokens burned</strong>. If a board admin later renames or replaces a referenced column, ClearCast immediately pauses writes to protect your data, proposes a verified 1-click AST column remap, and alerts the board owner.</p>
+      <p>Once activated, your compiled JSON AST lives in an isolated per-board SQLite Durable Object (<code>FormulaBoardDO</code>). Incoming webhooks execute pure TypeScript in under 5 milliseconds with <strong>zero LLM tokens burned</strong>. If a board admin later renames or replaces a referenced column, ClearCast immediately pauses writes to protect your data, proposes a verified 1-click AST column remap, and alerts the board owner.</p>
 
       <h2>5. Reviewer Verification Checklist &amp; Support Contact</h2>
       <ul>
@@ -86,12 +86,12 @@ export function renderPrivacyPage(): string {
     title: "Privacy Policy",
     activePath: "/privacy",
     description:
-      "ClearCast for monday.com GDPR & CCPA Privacy Policy covering zero-token deterministic webhook execution, data minimization, and per-board Durable Object isolation.",
+      "ClearCast for monday.com GDPR & CCPA Privacy Policy covering zero-token webhook execution, data minimization, and per-board Durable Object isolation.",
     bodyHtml: `
       <span class="pill pill-success">Effective Date: December 12, 2026</span>
       <h1>Privacy Policy — ClearCast for monday.com</h1>
       <p>${retentionNotice}</p>
-      <p>ClearCast Systems (“ClearCast”, “we”, “our”) builds deterministic formula and cross-board rollup automation infrastructure for monday.com workspaces. This Privacy Policy explains exactly what data ClearCast accesses, how it is isolated, and why live webhook executions never send your item rows to third-party AI providers.</p>
+      <p>ClearCast Systems (“ClearCast”, “we”, “our”) builds formula and cross-board rollup automation infrastructure for monday.com workspaces. This Privacy Policy explains exactly what data ClearCast accesses, how it is isolated, and why live webhook executions never send your item rows to third-party AI providers.</p>
 
       <h2>1. Data Accessed via monday.com Scopes</h2>
       <ul>
@@ -101,7 +101,7 @@ export function renderPrivacyPage(): string {
       </ul>
 
       <h2>2. Zero-LLM-Token Live Webhook Architecture</h2>
-      <p>AI compilation (via Cloudflare Workers AI on Cloudflare’s edge network) runs <strong>only</strong> when an authorized user compiles a new plain-English formula or requests a self-healing schema drift remap — and receives column schema metadata, not bulk board exports. Once activated, 100% of live monday.com item and subitem webhooks execute our deterministic typed JSON AST interpreter with <strong>zero LLM calls and zero external data sharing</strong>.</p>
+      <p>AI compilation (via Cloudflare Workers AI on Cloudflare’s edge network) runs <strong>only</strong> when an authorized user compiles a new plain-English formula or requests a self-healing schema drift remap — and receives column schema metadata, not bulk board exports. Once activated, 100% of live monday.com item and subitem webhooks execute our typed JSON AST interpreter with <strong>zero LLM calls and zero external data sharing</strong>.</p>
 
       <h2>3. Per-Board Storage Isolation &amp; Retention</h2>
       <p>Compiled recipe ASTs, recent execution ledger metrics, and schema drift alerts are isolated per monday.com board inside dedicated Cloudflare SQLite Durable Objects encrypted at rest and in transit (TLS 1.3). Uninstalling ClearCast or deleting recipes permanently purges the associated board recipes and execution ledger within 24 hours.</p>
@@ -117,19 +117,19 @@ export function renderTermsPage(): string {
     title: "Terms of Service",
     activePath: "/terms",
     description:
-      "Terms of Service governing use of ClearCast for monday.com deterministic formula compilation and webhook automation.",
+      "Terms of Service governing use of ClearCast for monday.com formula compilation and webhook automation.",
     bodyHtml: `
       <span class="pill">Last Updated: December 12, 2026</span>
       <h1>Terms of Service — ClearCast for monday.com</h1>
       <p>These Terms of Service (“Terms”) govern access to and use of <strong>ClearCast for monday.com</strong> (“Service”) by monday.com workspace administrators and authorized board members (“Customer”).</p>
 
-      <h2>1. Deterministic Verification &amp; Customer Confirmation</h2>
-      <p>ClearCast provides a 10-item deterministic <em>Before → After</em> dry-run diff table and edge-case warnings prior to activating any recipe. Customer is responsible for reviewing the dry-run preview before activating automated column writes on production monday.com boards.</p>
+      <h2>1. Verification &amp; Customer Confirmation</h2>
+      <p>ClearCast provides a 10-item <em>Before → After</em> dry-run diff table and edge-case warnings prior to activating any recipe. Customer is responsible for reviewing the dry-run preview before activating automated column writes on production monday.com boards.</p>
 
       <h2>2. Execution Safety, Loop Prevention &amp; Rate Quotas</h2>
       <ul>
         <li>ClearCast executes only typed JSON AST nodes (no arbitrary JavaScript, <code>eval()</code>, or shell code).</li>
-        <li>Monthly AI compilation quotas apply solely to natural-language compilation and schema-drift remapping; deterministic webhook executions consume zero AI tokens and remain active regardless of AI compile quota usage.</li>
+        <li>Monthly AI compilation quotas apply solely to natural-language compilation and schema-drift remapping; webhook executions consume zero AI tokens and remain active regardless of AI compile quota usage.</li>
         <li>If a board schema change invalidates a column ID referenced by an active recipe, ClearCast automatically transitions that recipe to <code>drift_paused</code> until an authorized user approves the verified remap.</li>
       </ul>
 
@@ -170,13 +170,13 @@ export function renderSupportPage(): string {
   });
 }
 
-export function renderPricingPage(): string {
+export function renderPricingPage(standalone = false): string {
   return wrapProseDocument({
     title: "Native monday.com Pricing",
     activePath: "/pricing",
     description:
-      "ClearCast native monday.com Marketplace seat-tier pricing ($0 Free, $19 Team, $39 Pro, $79 Enterprise) with zero external checkout links and zero-token live webhooks.",
-    bodyHtml: renderPricingBodyHtml() + feedbackScript
+      "ClearCast native monday.com Marketplace seat-tier pricing ($0 Free, $19 Team, $39 Pro, $79 Enterprise) and standalone Pro at $19/mo.",
+    bodyHtml: renderPricingBodyHtml(standalone) + feedbackScript
   });
 }
 
@@ -185,7 +185,7 @@ export function renderDemoVideoPage(): string {
     title: "3-Step Animated Product Walkthrough",
     activePath: "/demo-video",
     description:
-      "Zero-login self-playing 3-step visual walkthrough of ClearCast's plain-English formula compiler, 10-item deterministic Before -> After diff table, and <5ms zero-token monday.com webhooks.",
+      "Zero-login self-playing 3-step visual walkthrough of ClearCast's plain-English formula compiler, 10-item Before -> After diff table, and <5ms zero-token monday.com webhooks.",
     bodyHtml: renderDemoVideoBodyHtml()
   });
 }

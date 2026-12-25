@@ -5,11 +5,8 @@ import type { CheckoutConfigResponse } from "../conversion";
 import { VERIFIED_RECIPE_TEMPLATES } from "../templates/recipes";
 import {
   buildPostCompileProCardModel,
-  CLEARCAST_APP_SLUG,
-  CLEARCAST_PRO_PRICING_PATH,
   FORMULA_PRESETS,
   MIN_PROMPT_LENGTH,
-  OPS_BEACON_URL,
   PROMPT_GUIDANCE_TEMPLATES,
   renderPostCompileProCardHtml
 } from "./conversion";
@@ -69,11 +66,12 @@ export function renderStudioPage(opts: {
   mode: "landing" | "board_view";
   boardId: string;
   schema: BoardSchema;
+  local?: boolean;
   checkoutConfig?: CheckoutConfigResponse;
 }): string {
   const isBoardView = opts.mode === "board_view";
   const isStandalone = !isBoardView;
-  const polarProUrl = isStandalone ? (opts.checkoutConfig?.checkout.pro ?? null) : null;
+  const polarProUrl = isStandalone && opts.checkoutConfig?.checkout.pro ? "/checkout/pro" : null;
   const pageTitle = isBoardView
     ? "ClearCast Embedded Board View — Formula Builder & 10-Item Preview Studio"
     : "ClearCast for monday.com — Cross-Board Rollups & Real Column Formulas";
@@ -196,7 +194,7 @@ export function renderStudioPage(opts: {
         Unlock unlimited active formulas, automatic column-rename protection, and instant live updates (0 monday AI credits consumed). Pay via Polar, request a Wise B2B bank invoice, or subscribe inside monday.com Marketplace.
       </p>
       <div class="standalone-upgrade-actions">
-        <a
+        <div><a
           id="standalone-polar-cta"
           class="btn btn-primary"
           href="${polarProUrl ? escapeHtml(polarProUrl) : "#"}"
@@ -205,6 +203,7 @@ export function renderStudioPage(opts: {
           data-intent-source="standalone-upgrade-card"
           data-intent-tier="pro"${polarProUrl ? "" : " hidden"}
         >Upgrade to ClearCast Pro ($19/mo via Polar)</a>
+        ${polarProUrl ? feedbackForm : ""}</div>
         <button
           type="button"
           id="btn-standalone-wise-invoice"
@@ -221,7 +220,6 @@ export function renderStudioPage(opts: {
           data-intent-tier="pro"
         >View Plans ($0 – $79/mo)</a>
       </div>
-      ${feedbackForm}
     </section>
 
     <dialog id="wise-invoice-dialog" class="wise-dialog" aria-labelledby="wise-dialog-title">
@@ -276,7 +274,6 @@ export function renderStudioPage(opts: {
         </div>
         <div id="wise-invoice-status" class="wise-invoice-status" role="status" aria-live="polite"></div>
       </form>
-      ${feedbackForm}
     </dialog>`
     : "";
 
@@ -305,9 +302,15 @@ export function renderStudioPage(opts: {
           <h1 id="hero-heading">${
             isBoardView
               ? "Preview & Activate Real Column Rollups for This Board"
-              : "Turn Plain English into Verified Cross-Board Rollups & Real monday.com Column Formulas"
+              : "Turn Plain English into Verified Cross-Board Rollups"
           }</h1>
-          <p>monday.com’s built-in Formula column only displays inside a browser tab—downstream status automations cannot read it, and subitem sums include unapproved EUR/USD rows. Build <strong>schema-verified monday.com formulas</strong> with a <strong>10-item Before → After preview</strong> and <strong>0 monday AI credits</strong> burned on live updates.</p>
+          <p>Preview schema-verified monday.com formulas on 10 sample items. See which values change before you update a board.</p>
+          <div class="btn-row" style="align-items:flex-start">
+            <button type="button" class="btn btn-secondary js-run-preset" id="hero-sample"
+              data-preset-id="${FORMULA_PRESETS[0]!.id}" data-prompt="${escapeHtml(FORMULA_PRESETS[0]!.prompt)}">Compile a sample formula</button>
+            ${polarProUrl ? `<div><a class="btn btn-primary" href="/checkout/pro" target="_blank" rel="noopener">Get Pro · $19/mo</a>
+              ${feedbackForm}</div>` : ""}
+          </div>
           <div class="kpi-grid" aria-label="Live board runtime telemetry">
             <div class="kpi-card">
               <div class="kpi-label">Board Schema</div>
@@ -481,7 +484,6 @@ export function renderStudioPage(opts: {
             <div id="dryrun-warnings"></div>
             <div id="post-compile-pro-container" hidden>
               ${renderPostCompileProCardHtml(buildPostCompileProCardModel(), isStandalone ? { standalone: true, polarCheckoutUrl: polarProUrl } : undefined)}
-              ${feedbackForm}
             </div>
             <div id="dryrun-empty" class="banner banner-info">
               <strong>Ready to Preview:</strong> Click any 1-click preset or <em>Preview 10-Item Before → After Column Diff</em> above to inspect exact cell updates, zero-division guards, and currency conversions across 10 board rows.
@@ -564,22 +566,11 @@ export function renderStudioPage(opts: {
 
   <script type="module">
     const CLEARCAST_UI_CONFIG = ${JSON.stringify(
-      isStandalone
-        ? {
-            minPromptLength: MIN_PROMPT_LENGTH,
-            appSlug: CLEARCAST_APP_SLUG,
-            pricingPath: CLEARCAST_PRO_PRICING_PATH,
-            guidanceTemplates: PROMPT_GUIDANCE_TEMPLATES,
-            presets: FORMULA_PRESETS.map((p) => ({ id: p.id, label: p.label, prompt: p.prompt }))
-          }
-        : {
-            minPromptLength: MIN_PROMPT_LENGTH,
-            beaconUrl: OPS_BEACON_URL,
-            appSlug: CLEARCAST_APP_SLUG,
-            pricingPath: CLEARCAST_PRO_PRICING_PATH,
-            guidanceTemplates: PROMPT_GUIDANCE_TEMPLATES,
-            presets: FORMULA_PRESETS.map((p) => ({ id: p.id, label: p.label, prompt: p.prompt }))
-          }
+      {
+        minPromptLength: MIN_PROMPT_LENGTH,
+        guidanceTemplates: PROMPT_GUIDANCE_TEMPLATES,
+        presets: FORMULA_PRESETS.map((p) => ({ id: p.id, label: p.label, prompt: p.prompt }))
+      }
     ).replace(/</g, "\\u003c")};
 
     const boardIdInput = document.getElementById("board-id-input");
@@ -608,7 +599,6 @@ export function renderStudioPage(opts: {
     let currentCompiledAst = null;
     let currentPromptText = promptField.value;
     let promptTouched = false;
-    const sentUpgradeContexts = new Set();
 
     function showStatusBanner(kind, title, detail) {
       statusRegion.replaceChildren();
@@ -829,58 +819,13 @@ export function renderStudioPage(opts: {
         if (proCardSummaryEl && data.proUpgrade && data.proUpgrade.summary) {
           proCardSummaryEl.textContent = data.proUpgrade.summary;
         }
-        sentUpgradeContexts.clear();
         postCompileProContainer.hidden = false;
       }
     }
 
 ${
       isStandalone
-        ? `    function emitUpgradeIntent(sourceName, tierName, currencyCode) {
-      const bodyObj = {
-        action: "upgrade_click",
-        source: sourceName || "post-compile-result",
-        tier: tierName || "pro"
-      };
-      if (currencyCode) bodyObj.currency = currencyCode;
-      try {
-        fetch("/api/v1/intent", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(bodyObj),
-          keepalive: true
-        }).catch(() => {});
-      } catch {}
-    }
-
-    function handleUpgradeCtaInteraction(event, ctaEl) {
-      event.stopPropagation();
-      if (typeof event.stopImmediatePropagation === "function") {
-        event.stopImmediatePropagation();
-      }
-      const sourceName =
-        ctaEl.getAttribute("data-intent-source") ||
-        ctaEl.getAttribute("data-upgrade-cta") ||
-        "post-compile-result";
-      const tierName = ctaEl.getAttribute("data-intent-tier") || "pro";
-      if (sentUpgradeContexts.has(sourceName)) return;
-      sentUpgradeContexts.add(sourceName);
-      emitUpgradeIntent(sourceName, tierName);
-    }
-
-    document.querySelectorAll("[data-upgrade-cta], [data-intent-source]").forEach((ctaEl) => {
-      if (ctaEl.id === "btn-open-wise-invoice" || ctaEl.id === "btn-standalone-wise-invoice") {
-        return;
-      }
-      ctaEl.addEventListener("click", (event) => handleUpgradeCtaInteraction(event, ctaEl));
-      ctaEl.addEventListener("auxclick", (event) => {
-        if (event.button === 1) {
-          handleUpgradeCtaInteraction(event, ctaEl);
-        }
-      });
-    });
-
-    (() => {
+        ? `    (() => {
       try {
         const params = new URLSearchParams(window.location.search || "");
         if (params.get("checkout") === "success") {
@@ -897,42 +842,6 @@ ${
       }
     })();
 
-    function isSafePolarCheckoutUrl(raw) {
-      if (typeof raw !== "string" || !raw.trim()) return false;
-      try {
-        const parsed = new URL(raw.trim());
-        return (
-          parsed.protocol === "https:" &&
-          (parsed.hostname === "buy.polar.sh" || parsed.hostname === "sandbox.polar.sh") &&
-          !parsed.username &&
-          !parsed.password &&
-          !parsed.port &&
-          parsed.pathname.length > 1
-        );
-      } catch {
-        return false;
-      }
-    }
-
-    async function hydrateCheckoutConfig() {
-      try {
-        const res = await fetch("/api/v1/config");
-        if (!res.ok) return;
-        const cfg = await res.json();
-        const proUrl = cfg && cfg.checkout && cfg.checkout.pro;
-        if (isSafePolarCheckoutUrl(proUrl)) {
-          ["post-compile-polar-cta", "standalone-polar-cta"].forEach((id) => {
-            const el = document.getElementById(id);
-            if (el) {
-              el.setAttribute("href", proUrl);
-              el.hidden = false;
-            }
-          });
-        }
-      } catch {}
-    }
-    hydrateCheckoutConfig();
-
     const wiseDialog = document.getElementById("wise-invoice-dialog");
     const wiseForm = document.getElementById("wise-invoice-form");
     const wiseStatus = document.getElementById("wise-invoice-status");
@@ -944,16 +853,8 @@ ${
     const wiseWebsiteInput = document.getElementById("wise-website");
     const wiseSubmitBtn = document.getElementById("btn-submit-wise-invoice");
 
-    function openWiseDialog(triggerBtn) {
+    function openWiseDialog() {
       if (!wiseDialog) return;
-      const sourceName =
-        (triggerBtn && triggerBtn.getAttribute("data-intent-source")) || "wise-invoice-cta";
-      const tierName = (wisePlanSelect && wisePlanSelect.value) || "pro";
-      const currencyCode = (wiseCurrencySelect && wiseCurrencySelect.value) || "USD";
-      if (!sentUpgradeContexts.has(sourceName)) {
-        sentUpgradeContexts.add(sourceName);
-        emitUpgradeIntent(sourceName, tierName, currencyCode);
-      }
       if (typeof wiseDialog.showModal === "function") {
         if (!wiseDialog.open) wiseDialog.showModal();
       } else {
@@ -978,7 +879,7 @@ ${
       if (btn) {
         btn.addEventListener("click", (event) => {
           event.stopPropagation();
-          openWiseDialog(btn);
+          openWiseDialog();
         });
       }
     });
@@ -1056,53 +957,7 @@ ${
         }
       });
     }`
-        : `    function emitUpgradeClickBeacon(contextName) {
-      const payload = JSON.stringify({
-        app: CLEARCAST_UI_CONFIG.appSlug,
-        kind: "funnel",
-        stage: "upgrade_click",
-        route: window.location.pathname || "/",
-        context: contextName || "post-compile-result",
-        referrer: document.referrer || ""
-      });
-      try {
-        if (navigator.sendBeacon) {
-          const sent = navigator.sendBeacon(
-            CLEARCAST_UI_CONFIG.beaconUrl,
-            new Blob([payload], { type: "application/json" })
-          );
-          if (sent) return;
-        }
-      } catch {}
-      try {
-        fetch(CLEARCAST_UI_CONFIG.beaconUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: payload,
-          keepalive: true
-        }).catch(() => {});
-      } catch {}
-    }
-
-    function handleUpgradeCtaInteraction(event, ctaEl) {
-      event.stopPropagation();
-      if (typeof event.stopImmediatePropagation === "function") {
-        event.stopImmediatePropagation();
-      }
-      const contextName = ctaEl.getAttribute("data-upgrade-cta") || "post-compile-result";
-      if (sentUpgradeContexts.has(contextName)) return;
-      sentUpgradeContexts.add(contextName);
-      emitUpgradeClickBeacon(contextName);
-    }
-
-    document.querySelectorAll("[data-upgrade-cta]").forEach((ctaEl) => {
-      ctaEl.addEventListener("click", (event) => handleUpgradeCtaInteraction(event, ctaEl));
-      ctaEl.addEventListener("auxclick", (event) => {
-        if (event.button === 1) {
-          handleUpgradeCtaInteraction(event, ctaEl);
-        }
-      });
-    });`
+        : ""
     }
 
     async function runCompile(promptText, previousAst, options = {}) {
@@ -1188,16 +1043,26 @@ ${
 
     presetButtons.forEach((btn) => {
       btn.addEventListener("click", async () => {
+        if (compileBtn.disabled) return;
         const presetId = btn.getAttribute("data-preset-id") || "";
         const presetPrompt = btn.getAttribute("data-prompt") || "";
         promptField.value = presetPrompt;
         promptTouched = false;
         syncActivePresetState(presetId);
         updatePromptGuidance(false);
+        selectTab(document.getElementById("tab-compiler"), false);
+        btn.disabled = true;
+        const label = btn.textContent;
+        if (btn.id === "hero-sample") btn.textContent = "Compiling sample…";
         await runCompile(presetPrompt, null, {
           runMode: "sample",
           presetId
         });
+        btn.disabled = false;
+        if (btn.id === "hero-sample") {
+          btn.textContent = label;
+          (dryrunTableContainer.hidden ? statusRegion : dryrunTableContainer).scrollIntoView({block: "center"});
+        }
       });
     });
 
@@ -1459,7 +1324,7 @@ ${
 
     refreshBoardRuntime();
   </script>
-  <script defer src="https://ops.pistacks.com/beacon.js" data-app="clearcast-monday"></script>
+  ${opts.local ? "" : '<script defer src="https://ops.pistacks.com/beacon.js" data-app="clearcast-monday"></script>'}
   ${feedbackScript}
 </body>
 </html>`;

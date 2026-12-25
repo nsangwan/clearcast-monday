@@ -179,7 +179,7 @@ describe("GET /api/v1/config & Polar URL validation", () => {
 });
 
 describe("POST /api/v1/intent", () => {
-  it("records upgrade_click telemetry once without double-counting", async () => {
+  it("accepts legacy intent without recording a checkout", async () => {
     const { events, spy } = mockOpsFetch();
     const intentLimiter = makeLimiter(true);
     const testEnv = makeEnv({ INTENT_LIMIT: intentLimiter });
@@ -207,16 +207,9 @@ describe("POST /api/v1/intent", () => {
       await waitOnExecutionContext(ctx);
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ ok: true, recorded: true });
+      expect(await res.json()).toEqual({ ok: true, recorded: false });
       expect(intentLimiter.keys).toEqual(["intent:203.0.113.10"]);
-      expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({
-        app: "clearcast-monday",
-        kind: "funnel",
-        stage: "upgrade_click",
-        route: "/api/v1/intent",
-        context: "post-compile-polar:pro:EUR"
-      });
+      expect(events).toHaveLength(0);
     } finally {
       spy.mockRestore();
     }
@@ -566,7 +559,8 @@ describe("Standalone / UI & /board-view monday.com Isolation", () => {
     expect(html).toContain('params.get("checkout") === "success"');
 
     // Live Polar checkout CTA wired on standalone /
-    expect(html).toContain(`href="${proUrl}"`);
+    expect(html).not.toContain(proUrl);
+    expect(html.match(/href="\/checkout\/pro"/g)).toHaveLength(3);
     expect(html).toContain('id="post-compile-polar-cta"');
     expect(html).toContain('id="standalone-polar-cta"');
 
@@ -577,8 +571,8 @@ describe("Standalone / UI & /board-view monday.com Isolation", () => {
     expect(html).toContain('value="EUR"');
     expect(html).toContain('value="GBP"');
     expect(html).toContain('value="CAD"');
-    expect(html).toContain("/api/v1/config");
-    expect(html).toContain("/api/v1/intent");
+    expect(html).not.toContain("/api/v1/config");
+    expect(html).not.toContain("/api/v1/intent");
     expect(html).toContain("/api/v1/lead");
 
     // Zero double-counting: standalone / does not directly post to ops.pistacks.com/v1/beacon
@@ -616,4 +610,76 @@ describe("Standalone / UI & /board-view monday.com Isolation", () => {
       expect(body, `${path} must not call /api/v1/config`).not.toContain("/api/v1/config");
     }
   });
+});
+
+describe("Polar checkout navigation", () => {
+  const headers = {
+    "x-ops-telemetry-test": "1", "CF-Connecting-IP": "203.0.113.12",
+    "User-Agent": "Mozilla/5.0 Chrome/130.0", "Sec-Fetch-Site": "same-origin",
+    "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-User": "?1"
+  };
+  async function navigate(tier: string, changes = {}, method = "GET", secret = "fixture") {
+    const ctx = createExecutionContext();
+    const target = tier === "pro" ? env.POLAR_CHECKOUT_PRO_URL : env.POLAR_CHECKOUT_ENTERPRISE_URL;
+    const bindings = { ...env, OPS_EVAL_INGEST_TOKEN: secret };
+    const res = await worker.fetch(new Request("https://clearcast.pistacks.com/checkout/" + tier,
+      { method, headers: { ...headers, ...changes } }), bindings, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe(target);
+  }
+
+  it("redirects both tiers and sends only an opaque, keyed actor", async () => {
+    const { events, spy } = mockOpsFetch();
+    try {
+      await navigate("pro");
+      await navigate("enterprise");
+      await navigate("pro", {}, "GET", "other");
+      expect(events).toHaveLength(3);
+      expect(events[0]).toMatchObject({ stage: "upgrade_click", route: "/checkout/pro", ipHash: expect.stringMatching(/^[a-f0-9]{16}$/) });
+      expect(events[1]).toMatchObject({ route: "/checkout/enterprise", ipHash: events[0]!.ipHash });
+      expect(events[2]!.ipHash).not.toBe(events[0]!.ipHash);
+      expect(JSON.stringify(events)).not.toContain("203.0.113");
+    } finally { spy.mockRestore(); }
+  });
+
+  it("redirects without counting HEAD, missing identity, bots, speculation and non-user navigations", async () => {
+    const { events, spy } = mockOpsFetch();
+    try {
+      for (const change of [
+        ...["none", "same-site", "cross-site", ""].map(site => ({ "Sec-Fetch-Site": site })),
+        { "Sec-Fetch-User": "" }, { "Sec-Fetch-Mode": "cors" }, { "Sec-Fetch-Dest": "iframe" },
+        { "CF-Connecting-IP": "" }, { "CF-Connecting-IP": "2a06:98c0:3600::103" },
+        { "User-Agent": "Mozilla/5.0 HeadlessChrome" }, { "User-Agent": "Mozilla/5.0 ExampleBot" },
+        { "Sec-Purpose": "prefetch;prerender" }, { "X-Moz": "prefetch" }, { "X-PiStack-Internal": "1" }
+      ]) await navigate("pro", change);
+      await navigate("enterprise", {}, "HEAD");
+      await navigate("pro", {}, "GET", "");
+      expect(events).toHaveLength(0);
+    } finally { spy.mockRestore(); }
+  });
+});
+
+it("keeps public pages and MCP discovery free of banned copy and cold-load conversions", async () => {
+  const banned = /workbench|deterministic|non-summing|Socrata|strictly unbundled|evidence graph|discrepancy sheet|co-pilot/i;
+  const { events, spy } = mockOpsFetch();
+  try {
+    for (const path of ["/", "/board-view", "/pricing", "/monday-pricing", "/how-to-use", "/demo-video",
+      "/privacy", "/terms", "/support", "/llms.txt", "/.well-known/mcp/server-card.json", "/mcp"]) {
+      const ctx = createExecutionContext();
+      const res = await worker.fetch(new Request("https://clearcast.pistacks.com" + path, {
+        headers: { "x-ops-telemetry-test": "1" },
+        ...(path === "/mcp" ? { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) } : {})
+      }), env, ctx);
+      await waitOnExecutionContext(ctx);
+      expect(res.status).toBe(200);
+      if (path.includes("server-card")) expect(res.headers.has("Set-Cookie")).toBe(false);
+      const body = await res.text();
+      expect(body.match(banned), path).toBeNull();
+      if (path === "/" || path === "/pricing") {
+        expect(body).toMatch(/href="\/checkout\/pro"[^>]*>Get Pro · \$19\/mo<\/a>\s*<details class="price-feedback">/);
+      }
+    }
+    expect(events).toHaveLength(0);
+  } finally { spy.mockRestore(); }
 });

@@ -159,7 +159,7 @@ export function extractJsonObjectFromText(raw: string): ClearCastRecipeAst | nul
         ...parsed,
         version: "1.0",
         name: parsed.name || "Compiled ClearCast Formula",
-        description: parsed.description || "Compiled deterministic monday.com recipe",
+        description: parsed.description || "Compiled monday.com recipe",
         triggerSources: Array.isArray(parsed.triggerSources)
           ? parsed.triggerSources
           : ["item"]

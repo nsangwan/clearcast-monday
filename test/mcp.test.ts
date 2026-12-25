@@ -210,6 +210,7 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
             id: 10,
             method: "tools/call",
             params: {
+              clientInfo: { name: "Claude Desktop", version: "private@example.org" },
               name: "compile_monday_formula",
               arguments: {
                 prompt:
@@ -268,11 +269,27 @@ describe("Stateless Streamable HTTP JSON-RPC 2.0 POST /mcp", () => {
         kind: "funnel",
         stage: "mcp_call",
         route: "/mcp",
-        context: "tool:compile_monday_formula"
+        toolName: "compile_monday_formula", clientInfo: { name: "claude-desktop" }
       });
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("accepts only an allowlisted client product and strips private headers from MCP telemetry", async () => {
+    const { events, spy } = mockOpsFetch();
+    try {
+      await dispatch(new Request("https://clearcast.pistacks.com/mcp", {
+        method: "POST",
+        headers: {
+          "x-ops-telemetry-test": "1", "User-Agent": "codex-mcp-client/1 private@example.org",
+          Referer: "https://example.org/private"
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_formula_templates" } })
+      }));
+      expect(events).toMatchObject([{ toolName: "list_formula_templates", clientInfo: { name: "codex-mcp-client" } }]);
+      expect(JSON.stringify(spy.mock.calls)).not.toContain("private");
+    } finally { spy.mockRestore(); }
   });
 
   it("executes list_formula_templates with category/search filtering and optional AST inclusion", async () => {
@@ -824,7 +841,7 @@ describe("MCP conversion", () => {
       for (const [method, params] of [
         ["initialize", {}], ["tools/list", {}],
         ["tools/call", { name: "compile_monday_formula", arguments: { prompt: "Sum subitem costs" } }],
-        ["tools/call", { name: "list_formula_templates" }]
+        ["tools/call", { name: "list_formula_templates", clientInfo: { name: "alice@example.org" } }]
       ] as const) {
         expect(await (await rpc(method, params)).json()).toMatchObject({
           result: { _meta: { tier: "free", upgrade: {
@@ -846,7 +863,11 @@ describe("MCP conversion", () => {
         expect(await (await rpc("tools/call", { name: "list_formula_templates", arguments: args })).json())
           .toMatchObject({ error: { code: -32602, data: { repairHint: { recommendedAction: expect.any(String) } } } });
       }
-      expect(events.filter(e => e.stage === "mcp_call")).toHaveLength(2);
+      expect(events.filter(e => e.stage === "mcp_call")).toMatchObject([
+        { toolName: "compile_monday_formula", clientInfo: { name: "unknown" } },
+        { toolName: "list_formula_templates", clientInfo: { name: "unknown" } }
+      ]);
+      expect(JSON.stringify(events)).not.toContain("alice");
     } finally {
       spy.mockRestore();
     }

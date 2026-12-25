@@ -251,6 +251,8 @@ select:focus-visible,
   font-size: 0.96rem;
 }
 
+.hero p + .btn-row { margin-block-start: 1rem; }
+
 .hero p strong {
   color: #ffffff;
 }
@@ -447,6 +449,7 @@ select:focus-visible,
   max-width: 32rem;
   color: var(--text-muted);
 }
+.hero .price-feedback, .hero .price-feedback summary:hover, .hero .price-feedback label { color: #e0e7ff; }
 .price-feedback summary {
   cursor: pointer;
   text-decoration: underline;

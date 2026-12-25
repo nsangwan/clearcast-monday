@@ -43,7 +43,7 @@ import {
   handleMcpServerCardGet
 } from "./mcp";
 import { renderStudioPage } from "./ui/studio-page";
-import { OPS_APP, emitOps, sanitizeOpsMessage } from "./opsTelemetry";
+import { OPS_APP, emitOps, sanitizeOpsMessage, trackCheckout } from "./opsTelemetry";
 
 import { monthlyTokens, receiptTier } from "./receipt";
 import { handlePolar, PolarBilling } from "./polar";
@@ -139,15 +139,20 @@ const router = {
     const { pathname } = url;
 
     try {
+      if (pathname === "/favicon.ico" && request.method === "GET") {
+        return new Response(null, { status: 204 });
+      }
       if (pathname === "/api/price-feedback") return priceFeedback(request, env);
 
       if (pathname === "/checkout/pro" || pathname === "/checkout/enterprise") {
-        if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+        if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
         const checkout = resolveCheckoutConfig(env).checkout;
         const target = pathname === "/checkout/pro" ? checkout.pro : checkout.enterprise;
         if (!target || !target.startsWith("https://buy.polar.sh/polar_cl_")) {
           return jsonResponse({ error: "Checkout unavailable" }, 503);
         }
+        const secret = Reflect.get(env, "OPS_EVAL_INGEST_TOKEN");
+        if (typeof secret === "string") ctx.waitUntil(trackCheckout(request, secret).catch(() => {}));
         return new Response(null, { status: 307, headers: { Location: target, "Cache-Control": "no-store" } });
       }
 
@@ -172,6 +177,7 @@ const router = {
           ? (await env.FORMULA_BOARD_DO.getByName(`demo:${session}:${boardId}`).getBoardSnapshot(boardId)).schema
           : { ...DEFAULT_SANDBOX_SCHEMA, boardId };
         const response = htmlResponse(renderStudioPage({
+          local: ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname),
           mode: embedded ? "board_view" : "landing", boardId, schema,
           ...(!embedded ? { checkoutConfig: resolveCheckoutConfig(env) } : {})
         }), embedded);
@@ -182,7 +188,7 @@ const router = {
       }
 
       if (request.method === "GET" && (pathname === "/pricing" || pathname === "/monday-pricing")) {
-        return htmlResponse(renderPricingPage(), true);
+        return htmlResponse(renderPricingPage(pathname === "/pricing"), true);
       }
 
       if (request.method === "GET" && pathname === "/demo-video") {
@@ -298,7 +304,7 @@ const router = {
       }
 
       if (pathname === "/api/v1/intent") {
-        return handleIntentPost(request, env, ctx);
+        return handleIntentPost(request, env);
       }
 
       if (pathname === "/api/v1/lead") {
@@ -456,13 +462,6 @@ const router = {
           presetId: body.presetId,
           prompt
         });
-        emitOps(ctx, request, {
-          app: OPS_APP,
-          kind: "funnel",
-          stage: telemetry.stage,
-          route: pathname,
-          context: telemetry.context
-        });
         const compiled = await stub.compilePromptOnBoard({
           boardId,
           prompt,
@@ -470,6 +469,14 @@ const router = {
           schemaOverride,
           itemsOverride,
           tokenLimit
+        });
+        emitOps(ctx, request, {
+          app: OPS_APP,
+          kind: "funnel",
+          stage: telemetry.stage,
+          route: pathname,
+          context: telemetry.context,
+          isInternal: body.internal === true || request.headers.has("X-PiStack-Internal")
         });
 
         captureRun(ctx, request, env, "/api/v1/compile", body, compiled);
@@ -780,7 +787,7 @@ export default {
       return handlePolar(request, env);
     }
     const isHead = request.method === "HEAD";
-    const routedRequest = isHead ? new Request(request, { method: "GET" }) : request;
+    const routedRequest = isHead && !new URL(request.url).pathname.startsWith("/checkout/") ? new Request(request, { method: "GET" }) : request;
     const response = await router.fetch(routedRequest, env, ctx);
 
     if (routedRequest.method === "GET" && response.ok && !response.headers.has("Allow")) {

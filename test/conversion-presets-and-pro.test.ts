@@ -10,20 +10,16 @@ import {
 import { reportOps, shouldSkipOpsFetch } from "../src/opsTelemetry";
 import {
   buildPostCompileProCardModel,
-  buildUpgradeClickPayload,
   CLEARCAST_PRO_DELIVERABLES,
-  createDeduplicatedUpgradeClickHandler,
-  emitUpgradeClickBeacon,
   FORMULA_PRESETS,
   getPromptLengthGuidance,
   MIN_PROMPT_LENGTH,
-  OPS_BEACON_URL,
   renderPostCompileProCardHtml,
   resolveCompileTelemetryStage
 } from "../src/ui/conversion";
 import { escapeHtml } from "../src/ui/styles";
 
-describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deliverables & Deduped Beacon", () => {
+describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deliverables", () => {
   it("renders sharpened above-the-fold copy, 3 1-click presets above the input, <4 char guidance, Pro card, and zero external checkout links", async () => {
     const landingHtml = await (
       await exports.default.fetch("https://clearcast-monday.example.com/")
@@ -61,17 +57,12 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
         expect(html).toContain(escapeHtml(deliverable));
       }
 
-      // Deduped upgrade_click wiring & sample run mode
-      expect(html).toContain("upgrade_click");
-      expect(html).toContain("stopPropagation()");
+      expect(html).not.toContain("upgrade_click");
+      expect(html).not.toContain("/api/v1/intent");
       expect(html).toContain('runMode: "sample"');
+      expect(html).toContain('id="hero-sample"');
     }
-
-    // Standalone `/` routes upgrade_click solely via POST /api/v1/intent (zero double-counting);
-    // embedded `/board-view` keeps its isolated native beacon.
-    expect(landingHtml).toContain("/api/v1/intent");
-    expect(landingHtml).not.toContain("https://ops.pistacks.com/v1/beacon");
-    expect(boardViewHtml).toContain("https://ops.pistacks.com/v1/beacon");
+    expect(boardViewHtml).not.toContain('/checkout/pro');
 
     // Zero external Polar/Stripe checkout links across all monday.com embedded & marketplace HTML pages
     const mondayIsolatedRoutes = [
@@ -318,7 +309,7 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
     }
   });
 
-  it("renders ClearCast Pro deliverables natively and deduplicates upgrade_click beacons with stopPropagation()", async () => {
+  it("renders ClearCast Pro deliverables natively without a checkout beacon", async () => {
     const model = buildPostCompileProCardModel({
       recipeName: "Tiered Sales Commission % & Payout",
       valid: true,
@@ -335,107 +326,5 @@ describe("Conversion Optimization: 1-Click Presets, Short-Prompt Guard, Pro Deli
     }
     expect(cardHtml.toLowerCase()).not.toContain("polar.sh");
     expect(cardHtml.toLowerCase()).not.toContain("stripe.com");
-
-    expect(buildUpgradeClickPayload("/board-view", "post-compile-result", "https://monday.com")).toEqual({
-      app: "clearcast-monday",
-      kind: "funnel",
-      stage: "upgrade_click",
-      route: "/board-view",
-      context: "post-compile-result",
-      referrer: "https://monday.com"
-    });
-
-    // Test deduped handler + stopPropagation preventing beacon.js document listener double-counting
-    const sentBeacons: Array<{ url: string; blob: Blob }> = [];
-    const handler = createDeduplicatedUpgradeClickHandler({
-      getRoute: () => "/board-view",
-      getReferrer: () => "https://monday.com/boards/123",
-      transport: {
-        sendBeacon: (url, blob) => {
-          sentBeacons.push({ url, blob });
-          return true;
-        }
-      }
-    });
-
-    let propagationStopped = false;
-    let immediateStopped = false;
-    let documentBeaconListenerCalled = false;
-
-    const fakeClickEvent = {
-      stopPropagation() {
-        propagationStopped = true;
-      },
-      stopImmediatePropagation() {
-        immediateStopped = true;
-      },
-      currentTarget: {
-        getAttribute: (attr: string) => (attr === "data-upgrade-cta" ? "post-compile-result" : null)
-      }
-    };
-
-    const emittedFirst = handler.handleClick(fakeClickEvent);
-    // Simulate bubble phase to document where beacon.js sits:
-    if (!propagationStopped) {
-      documentBeaconListenerCalled = true;
-    }
-
-    expect(emittedFirst).toBe(true);
-    expect(propagationStopped).toBe(true);
-    expect(immediateStopped).toBe(true);
-    expect(documentBeaconListenerCalled).toBe(false);
-
-    // Second click for the same post-compile result still stops propagation and is deduped!
-    let secondPropagationStopped = false;
-    const emittedSecond = handler.handleClick({
-      stopPropagation() {
-        secondPropagationStopped = true;
-      },
-      currentTarget: fakeClickEvent.currentTarget
-    });
-    expect(secondPropagationStopped).toBe(true);
-    expect(emittedSecond).toBe(false);
-
-    expect(sentBeacons, "sendBeacon should emit 1 deduped beacon").toHaveLength(1);
-    expect(sentBeacons[0]!.url).toBe(OPS_BEACON_URL);
-    const sentBody = JSON.parse(await sentBeacons[0]!.blob.text()) as Record<string, unknown>;
-    expect(sentBody).toEqual({
-      app: "clearcast-monday",
-      kind: "funnel",
-      stage: "upgrade_click",
-      route: "/board-view",
-      context: "post-compile-result",
-      referrer: "https://monday.com/boards/123"
-    });
-
-    // After compiling a new rule, resetDedupe allows 1 click on the new result
-    handler.resetDedupe();
-    const emittedAfterReset = handler.handleClick({
-      stopPropagation() {},
-      currentTarget: fakeClickEvent.currentTarget
-    });
-    expect(emittedAfterReset).toBe(true);
-
-    // Test keepalive fetch fallback when sendBeacon is unavailable (strictly mocked)
-    const fetchCalls: Array<{ url: string; body: string; keepalive?: boolean }> = [];
-    const sentFallback = emitUpgradeClickBeacon("/", "post-compile-result", "", {
-      fetchImpl: (async (input, init) => {
-        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-        const keepalive = (init as { keepalive?: boolean } | undefined)?.keepalive;
-        fetchCalls.push({ url, body: String(init?.body ?? ""), keepalive });
-        return new Response(null, { status: 204 });
-      }) as typeof fetch
-    });
-    expect(sentFallback).toBe(true);
-    expect(fetchCalls, "fetch fallback should emit 1 beacon").toHaveLength(1);
-    expect(fetchCalls[0]!.url).toBe("https://ops.pistacks.com/v1/beacon");
-    expect(fetchCalls[0]!.keepalive).toBe(true);
-    expect(JSON.parse(fetchCalls[0]!.body)).toMatchObject({
-      app: "clearcast-monday",
-      kind: "funnel",
-      stage: "upgrade_click",
-      route: "/",
-      context: "post-compile-result"
-    });
   });
 });

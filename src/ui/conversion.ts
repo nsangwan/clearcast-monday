@@ -1,8 +1,7 @@
+import { feedbackForm } from "./feedback";
 import { VERIFIED_RECIPE_TEMPLATES } from "../templates/recipes";
 import { escapeHtml } from "./styles";
 
-export const OPS_BEACON_URL = "https://ops.pistacks.com/v1/beacon";
-export const CLEARCAST_APP_SLUG = "clearcast-monday";
 export const MIN_PROMPT_LENGTH = 4;
 export const CLEARCAST_PRO_PRICING_PATH = "/pricing";
 
@@ -231,7 +230,7 @@ export function renderPostCompileProCardHtml(
     ${deliverablesHtml}
   </ul>
   <div class="pro-card-footer">
-    ${polarCtaHtml}
+    <div>${polarCtaHtml}${polarUrl ? feedbackForm : ""}</div>
     <button
       type="button"
       id="btn-open-wise-invoice"
@@ -276,136 +275,4 @@ export function renderPostCompileProCardHtml(
     <span class="pro-native-note">${escapeHtml(model.billingNote)}</span>
   </div>
 </aside>`;
-}
-
-export interface UpgradeClickBeaconPayload {
-  app: typeof CLEARCAST_APP_SLUG;
-  kind: "funnel";
-  stage: "upgrade_click";
-  route: string;
-  context: string;
-  referrer: string;
-}
-
-export function buildUpgradeClickPayload(
-  route: string = "/",
-  context: string = "post-compile-result",
-  referrer: string = ""
-): UpgradeClickBeaconPayload {
-  return {
-    app: CLEARCAST_APP_SLUG,
-    kind: "funnel",
-    stage: "upgrade_click",
-    route: route || "/",
-    context: context || "post-compile-result",
-    referrer
-  };
-}
-
-export interface BeaconTransport {
-  sendBeacon?: (url: string, data: Blob) => boolean;
-  fetchImpl?: typeof fetch;
-}
-
-/**
- * Sends an upgrade_click funnel event to https://ops.pistacks.com/v1/beacon via sendBeacon
- * with a keepalive fetch fallback.
- */
-export function emitUpgradeClickBeacon(
-  route: string = "/",
-  context: string = "post-compile-result",
-  referrer: string = "",
-  transport?: BeaconTransport
-): boolean {
-  const payload = buildUpgradeClickPayload(route, context, referrer);
-  const body = JSON.stringify(payload);
-
-  try {
-    const sendBeaconFn =
-      transport !== undefined
-        ? transport.sendBeacon
-        : typeof globalThis !== "undefined" &&
-            typeof (globalThis as { navigator?: { sendBeacon?: unknown } }).navigator?.sendBeacon === "function"
-          ? (
-              globalThis as unknown as {
-                navigator: { sendBeacon: (url: string, data: Blob) => boolean };
-              }
-            ).navigator.sendBeacon.bind((globalThis as unknown as { navigator: unknown }).navigator)
-          : undefined;
-
-    if (sendBeaconFn) {
-      const sent = sendBeaconFn(OPS_BEACON_URL, new Blob([body], { type: "application/json" }));
-      if (sent) {
-        return true;
-      }
-    }
-  } catch {
-    // Fall through to keepalive fetch
-  }
-
-  try {
-    const fetchFn =
-      transport !== undefined
-        ? transport.fetchImpl
-        : typeof fetch === "function"
-          ? fetch
-          : undefined;
-    if (fetchFn) {
-      const init = {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body,
-        keepalive: true
-      } as RequestInit;
-      void fetchFn(OPS_BEACON_URL, init).catch(() => undefined);
-      return true;
-    }
-  } catch {
-    // Telemetry failures must never block navigation
-  }
-
-  return false;
-}
-
-export interface UpgradeClickEventLike {
-  stopPropagation(): void;
-  stopImmediatePropagation?: () => void;
-  currentTarget?: { getAttribute?: (name: string) => string | null } | null;
-}
-
-/**
- * Creates a deduplicated click handler for [data-upgrade-cta] links.
- * Always calls stopPropagation() so ops.pistacks.com/beacon.js never double-counts /pricing clicks,
- * and deduplicates repeated clicks for the same CTA context until reset on the next compile.
- */
-export function createDeduplicatedUpgradeClickHandler(options?: {
-  getRoute?: () => string;
-  getReferrer?: () => string;
-  transport?: BeaconTransport;
-}) {
-  const sentContexts = new Set<string>();
-
-  return {
-    handleClick(event: UpgradeClickEventLike, explicitContext?: string): boolean {
-      event.stopPropagation();
-      if (typeof event.stopImmediatePropagation === "function") {
-        event.stopImmediatePropagation();
-      }
-
-      const attrContext = event.currentTarget?.getAttribute?.("data-upgrade-cta") ?? undefined;
-      const context = explicitContext ?? attrContext ?? "post-compile-result";
-      if (sentContexts.has(context)) {
-        return false;
-      }
-
-      sentContexts.add(context);
-      const route = options?.getRoute ? options.getRoute() : "/";
-      const referrer = options?.getReferrer ? options.getReferrer() : "";
-      emitUpgradeClickBeacon(route, context, referrer, options?.transport);
-      return true;
-    },
-    resetDedupe(): void {
-      sentContexts.clear();
-    }
-  };
 }

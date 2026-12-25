@@ -8,18 +8,19 @@ export const CLEARCAST_BASE_URL = "https://clearcast.pistacks.com";
 export const CLEARCAST_APP_ID = "13051718";
 export const SUPPORT_EMAIL = "hello@pistacks.com";
 
-export function renderPricingBodyHtml(): string {
+export function renderPricingBodyHtml(standalone = false): string {
   return `
-    <span class="pill pill-success">100% Native monday.com Marketplace Monetization • App ID ${CLEARCAST_APP_ID}</span>
     <h1>ClearCast Pricing for monday.com Workspaces</h1>
-    <p>
-      ClearCast is billed exclusively through <strong>native monday.com Marketplace monetization</strong>.
-      Seat tiers, upgrades, trials, and consolidated invoices are processed natively inside monday.com
-      (<strong>Admin &rarr; Billing &rarr; Apps</strong>) — with zero external payment links and <strong>0 monday.com AI credits consumed</strong>.
-    </p>
+    ${standalone ? `<h2>Standalone plans</h2>
+    <div class="btn-row" style="align-items:flex-start">
+      <div><a class="btn btn-primary" href="/checkout/pro">Get Pro · $19/mo</a>${feedbackForm}</div>
+      <a class="btn btn-secondary" href="/checkout/enterprise">Get Enterprise · $79/mo</a>
+    </div>` : ""}
+    <h2>monday.com Marketplace plans</h2>
+    <p>For native monday.com Marketplace monetization, manage seat tiers and invoices in <strong>Admin &rarr; Billing &rarr; Apps</strong>.</p>
 
     <div class="banner banner-success">
-      <strong>Zero-Token Live Webhook Guarantee:</strong> Every plan includes Cloudflare Workers AI formula compilation and 100% deterministic <code>&lt;5ms</code> live item/subitem webhook executions that burn <strong>0 LLM tokens</strong> at runtime.
+      <strong>Zero-Token Live Webhook Guarantee:</strong> Every plan includes Cloudflare Workers AI formula compilation and <code>&lt;5ms</code> live item/subitem webhook executions that burn <strong>0 LLM tokens</strong> at runtime.
     </div>
 
     <div tabindex="0" role="region" aria-labelledby="clearcast-pricing-caption" class="table-wrapper" style="margin-block:1.25rem;--label-2:'Seat Tier';--label-3:'Monthly Price';--label-4:'AI Compile Quota';--label-5:'Included Capabilities';">
@@ -40,7 +41,7 @@ export function renderPricingBodyHtml(): string {
             <td>Up to 3 users</td>
             <td><strong>$0/mo</strong></td>
             <td>50,000 compile tokens/mo (0 monday credits)</td>
-            <td>Compile plain-English formulas, inspect 10-item deterministic Before &rarr; After dry-run diffs, and run real-column zero-token webhooks with mandatory divide-by-zero protection.</td>
+            <td>Compile plain-English formulas, inspect 10-item Before &rarr; After dry-run diffs, and run real-column zero-token webhooks with mandatory divide-by-zero protection.</td>
           </tr>
           <tr>
             <th scope="row">Team</th>
@@ -67,11 +68,10 @@ export function renderPricingBodyHtml(): string {
       </table>
     </div>
 
-    ${feedbackForm}
     <h2>Why Teams Choose Native monday.com Billing on ClearCast</h2>
     <ul>
       <li><strong>No External Checkout Redirects:</strong> Manage seats and billing directly through your existing monday.com account administrator settings.</li>
-      <li><strong>Uninterrupted Live Automations:</strong> Even if a board exhausts its monthly AI authoring quota, active webhook recipes and deterministic pattern compilation continue operating with zero interruption and zero overage charges.</li>
+      <li><strong>Uninterrupted Live Automations:</strong> Even if a board exhausts its monthly AI authoring quota, active webhook recipes and pattern compilation continue operating with zero interruption and zero overage charges.</li>
       <li><strong>Support &amp; Enterprise Inquiries:</strong> Email PiStack engineering at <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</li>
     </ul>
 
@@ -194,7 +194,7 @@ Subitem: sub_cost (numbers), sub_currency (text),
   "onDivideByZero": 0 }</div>
           </div>
           <div class="cc-box">
-            <h3>10-Item Deterministic Before &rarr; After Proof Table</h3>
+            <h3>10-Item Before &rarr; After Proof Table</h3>
             <div class="cc-pre">Atlas SSO ($50k)   : $0 (On Track)  -&gt; $44,680 (89.4% · At Risk)
 EMEA Pay ($30k)    : $18k (On Track)-&gt; $25,780 (85.9% · At Risk)
 SOC2 Prep ($25k)   : $12k (Healthy) -&gt; Unchanged (Loop-Safe Skip)
@@ -279,8 +279,8 @@ export function buildLlmsTxt(): string {
 ## MCP Discovery & Stateless Streamable HTTP Endpoint
 - **MCP Server Card:** ${CLEARCAST_BASE_URL}/.well-known/mcp/server-card.json (GET/HEAD, HTTP 200, JSON)
 - **MCP Streamable HTTP Endpoint:** ${CLEARCAST_BASE_URL}/mcp (POST JSON-RPC 2.0: \`initialize\`, \`notifications/initialized\`, \`ping\`, \`tools/list\`, \`tools/call\`)
-- **MCP Tools (Deterministic, Zero Auth):**
-  - \`compile_monday_formula\`: Compiles a plain-English monday.com formula/rollup rule into a statically verified zero-eval \`ClearCastRecipeAst\` and runs a 10-item deterministic Before -> After dry-run diff with monday.com GraphQL \`change_multiple_column_values\` previews.
+- **MCP Tools (Zero Auth):**
+  - \`compile_monday_formula\`: Compiles a plain-English monday.com formula/rollup rule into a statically verified zero-eval \`ClearCastRecipeAst\` and runs a 10-item Before -> After dry-run diff with monday.com GraphQL \`change_multiple_column_values\` previews.
   - \`list_formula_templates\`: Lists verified monday.com formula & rollup templates (filterable by category or keyword) plus the default sandbox board schema.
 
 ## Standalone Direct Checkout & Wise B2B Invoicing

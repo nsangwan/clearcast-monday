@@ -17,6 +17,10 @@ export type OpsEventPayload =
       kind: "funnel";
       stage: "pageview" | "sample_run" | "real_run" | "mcp_call" | "upgrade_click" | "lead_intent";
       route: string;
+      toolName?: string;
+      clientInfo?: { name: string };
+      ipHash?: string;
+      isInternal?: boolean;
       context?: string;
     }
   | {
@@ -235,15 +239,20 @@ export async function reportOps(event: OpsEventPayload, request?: Request): Prom
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    const ua = request?.headers.get("user-agent");
+    const privateEvent = event.kind === "funnel" && ["mcp_call", "upgrade_click"].includes(event.stage);
+    const ua = privateEvent ? "ClearCast-Worker/1.0" : request?.headers.get("user-agent");
     if (ua) headers["User-Agent"] = ua;
-    const ref = request?.headers.get("referer");
+    const ref = privateEvent ? undefined : request?.headers.get("referer");
     if (ref) headers["Referer"] = ref;
 
     const opsTask = fetch(OPS_INGEST_URL, {
       method: "POST",
       headers,
       body: JSON.stringify(ref ? { ...event, referrer: ref } : event),
+    }).then(response => {
+      if (event.kind === "funnel" && event.stage !== "lead_intent") {
+        console.info("ops_ingest", event.stage, event.toolName ?? event.route, event.clientInfo?.name ?? "", response.status);
+      }
     }).catch(() => {});
 
     const sentryTask = reportSentryEvent(event, request).catch(() => {});
@@ -288,4 +297,44 @@ export async function sendCheckoutPaid(orderId: string, tier: "pro" | "enterpris
   } catch {
     return false;
   }
+}
+
+// Keep in sync with pistack-ops/src/hygiene.ts. This transport has no cross-request session.
+const clients = new Set([
+  "claude", "claude-ai", "claude-desktop", "claude-code", "claude-vscode",
+  "chatgpt", "codex", "codex-mcp-client", "cursor", "vscode", "cline", "windsurf",
+  "gemini-cli", "mcp-inspector", "inspector", "mcp-remote"
+]);
+
+export function mcpClient(value: unknown, request: Request): string {
+  for (const candidate of [value, request.headers.get("user-agent")?.split("/", 1)[0]]) {
+    if (typeof candidate !== "string" || candidate.length > 64) continue;
+    const label = candidate.trim().toLowerCase().replace(/ +/g, "-");
+    if (clients.has(label)) return label;
+  }
+  return "unknown";
+}
+
+const automated = /bot|spider|crawl|preview|headless|mcpclient|python|wget|curl|playwright|puppeteer|selenium|webdriver|phantomjs|lighthouse|pagespeed|monitor|scanner|axios|node-fetch|undici|httpclient|httpx|go-http|postman|scrapy|automation|prerender|prefetch|facebookexternalhit|slurp|unfurl|linkcheck/i;
+
+export async function trackCheckout(request: Request, secret: string) {
+  const h = request.headers;
+  const ip = h.get("CF-Connecting-IP");
+  const agent = h.get("user-agent")?.trim();
+  if (h.get("sec-fetch-site") !== "same-origin") {
+    console.info("checkout_skipped", "not_same_origin");
+    return;
+  }
+  if (!secret || !ip || ip === "2a06:98c0:3600::103" || request.method !== "GET" ||
+      h.get("sec-fetch-user") !== "?1" ||
+      h.get("sec-fetch-mode") !== "navigate" || h.get("sec-fetch-dest") !== "document" ||
+      h.has("x-pistack-internal") || h.has("x-pistack-qa") || !agent || !/^Mozilla\/5\.0\b/i.test(agent) || automated.test(agent) ||
+      ["purpose", "sec-purpose", "x-purpose", "x-moz"].some(k => /prefetch|prerender|preview/i.test(h.get(k) ?? ""))) return;
+
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+  const digest = await crypto.subtle.sign("HMAC", key, encoder.encode(OPS_APP + ":checkout:" + ip));
+  const ipHash = Array.from(new Uint8Array(digest, 0, 8), b => b.toString(16).padStart(2, "0")).join("");
+  const route = new URL(request.url).pathname;
+  await reportOps({ app: OPS_APP, kind: "funnel", stage: "upgrade_click", route, ipHash }, request);
 }

@@ -198,7 +198,7 @@ export const VERIFIED_RECIPE_TEMPLATES: VerifiedRecipeTemplate[] = [
     plainEnglishPrompt:
       "Compute working business days between Start Date and Target Date into SLA Business Days, and flip SLA Status to Breached when Target Date is past due, Due Soon within 3 business days, else Within SLA.",
     whyItMatters:
-      "Excludes weekends and holidays deterministically so client SLAs never misfire on Monday mornings.",
+      "Excludes weekends and holidays so client SLAs never misfire on Monday mornings.",
     operatorsShowcased: ["BUSINESS_DAYS_BETWEEN", "DAYS_UNTIL", "IF"],
     ast: {
       version: "1.0",
