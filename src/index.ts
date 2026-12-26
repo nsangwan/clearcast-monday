@@ -242,16 +242,20 @@ const router = {
       }
       if (pathname === "/api/price-feedback") return priceFeedback(request, env);
 
-      if (pathname === "/checkout/pro" || pathname === "/checkout/enterprise") {
+      const checkoutRoute = /^\/(?:api\/)?checkout\/(pro|enterprise|polar|19|79)\/?$/.exec(pathname);
+      if (checkoutRoute) {
         if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
         const checkout = resolveCheckoutConfig(env).checkout;
-        const target = pathname === "/checkout/pro" ? checkout.pro : checkout.enterprise;
+        const plan = checkoutRoute[1];
+        const target = plan === "enterprise" || plan === "79" ? checkout.enterprise : checkout.pro;
         if (!target || !target.startsWith("https://buy.polar.sh/polar_cl_")) {
           return jsonResponse({ error: "Checkout unavailable" }, 503);
         }
         const secret = Reflect.get(env, "OPS_EVAL_INGEST_TOKEN");
         if (typeof secret === "string") ctx.waitUntil(trackCheckout(request, secret).catch(() => {}));
-        return new Response(null, { status: 307, headers: { Location: target, "Cache-Control": "no-store" } });
+        const location = new URL(target);
+        location.searchParams.set("reference_id", crypto.randomUUID());
+        return new Response(null, { status: 307, headers: { Location: location.href, "Cache-Control": "no-store" } });
       }
 
       const lookup = pathname === "/api/v1/entitlement";
@@ -765,7 +769,7 @@ const router = {
           error, message: error, code: -32602,
           repairHint: { rule, recommendedAction: error,
             minimalValidExample: { prompt: "Sum subitem costs into Total Burn" } },
-          _meta: { tier, upgrade: buildUpgradeMetadata(env) }
+          _meta: { tier, upgrade: buildUpgradeMetadata() }
         }, status);
         let body: Record<string, unknown> | null;
         try {
@@ -1144,7 +1148,7 @@ export default {
       return handlePolar(request, env);
     }
     const isHead = request.method === "HEAD";
-    const routedRequest = isHead && !pathname.startsWith("/checkout/") ? new Request(request, { method: "GET" }) : request;
+    const routedRequest = isHead && !/^\/(?:api\/)?checkout\//.test(pathname) ? new Request(request, { method: "GET" }) : request;
     const response = await router.fetch(routedRequest, env, ctx);
 
     if (

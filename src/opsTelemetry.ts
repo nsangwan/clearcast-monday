@@ -278,19 +278,21 @@ export function emitOps(
 }
 
 // Payment delivery is retried by PolarBilling. Never forward request attribution.
-export async function sendCheckoutPaid(orderId: string, tier: "pro" | "enterprise"): Promise<boolean> {
+export async function sendCheckoutPaid(orderId: string, tier: "pro" | "enterprise", totalAmountCents: number): Promise<boolean> {
   try {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(orderId));
+    const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
     const response = await fetch(OPS_INGEST_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Idempotency-Key": `${OPS_APP}:checkout_paid:${orderId}`
+        "Idempotency-Key": `${OPS_APP}:checkout_paid:${digest}`
       },
       redirect: "manual",
       signal: AbortSignal.timeout(10000),
       body: JSON.stringify({
         app: OPS_APP, kind: "funnel", stage: "checkout_paid", isBot: false,
-        route: "/api/webhooks/polar", context: tier
+        route: "/api/webhooks/polar", context: tier, order_id: digest, paid: true, totalAmountCents
       })
     });
     return response.ok;

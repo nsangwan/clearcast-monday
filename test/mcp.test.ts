@@ -3,8 +3,6 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import {
-  DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL,
-  DEFAULT_POLAR_PRO_CHECKOUT_URL,
   MCP_PROTOCOL_VERSION,
   WISE_B2B_UPGRADE_URL
 } from "../src/mcp";
@@ -118,8 +116,9 @@ describe("MCP Discovery: /.well-known/mcp/server-card.json & /llms.txt", () => {
     expect(text).toContain("https://clearcast.pistacks.com/mcp");
     expect(text).toContain("compile_monday_formula");
     expect(text).toContain("list_formula_templates");
-    expect(text).toContain(DEFAULT_POLAR_PRO_CHECKOUT_URL);
-    expect(text).toContain(DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL);
+    expect(text).toContain(proUrl);
+    expect(text).toContain(enterpriseUrl);
+    expect(text).not.toContain("buy.polar.sh");
     expect(text).toContain(WISE_B2B_UPGRADE_URL);
   });
 
@@ -945,11 +944,23 @@ describe("MCP conversion", () => {
     }
   });
 
-  it.each(["pro", "enterprise"])("redirects %s only to its configured Polar checkout", async plan => {
-    const url = "https://clearcast.pistacks.com/checkout/" + plan + "?next=https://example.com";
-    const res = await dispatch(new Request(url));
-    expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toBe(plan === "pro" ? DEFAULT_POLAR_PRO_CHECKOUT_URL : DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL);
-    expect((await dispatch(new Request(url, { method: "POST" }))).status).toBe(405);
+  it.each(["pro", "enterprise", "polar", "19", "79"])("redirects %s with fresh checkout references", async plan => {
+    const target = ["enterprise", "79"].includes(plan) ? env.POLAR_CHECKOUT_ENTERPRISE_URL : env.POLAR_CHECKOUT_PRO_URL;
+    const refs = new Set<string>();
+    for (const prefix of ["", "/api"]) for (const slash of ["", "/"]) {
+      const url = `https://clearcast.pistacks.com${prefix}/checkout/${plan}${slash}?reference_id=spoof&next=https://example.com`;
+      for (const method of ["GET", "HEAD", "GET"]) {
+        const res = await dispatch(new Request(url, { method }));
+        expect(res.status).toBe(307);
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        const location = new URL(res.headers.get("location")!);
+        const ref = location.searchParams.get("reference_id")!;
+        expect(ref).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+        expect(location.href).toBe(target + "?reference_id=" + ref);
+        refs.add(ref);
+      }
+      expect((await dispatch(new Request(url, { method: "POST" }))).status).toBe(405);
+    }
+    expect(refs.size).toBe(12);
   });
 });

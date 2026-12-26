@@ -92,7 +92,7 @@ Return ONLY the updated ClearCastRecipeAst JSON object.`;
         const check = verifyRecipeAst(parsed, args.updatedSchema);
         if (check.valid) {
           candidateAst = parsed;
-          repairsSummary.push("Workers AI proposed verified column remap for drifted schema.");
+          repairsSummary.push("AI proposed a verified column mapping for the updated schema.");
         }
       }
     } catch {

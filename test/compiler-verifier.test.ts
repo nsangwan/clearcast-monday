@@ -250,7 +250,7 @@ describe("2027 AI Compiler, Static Schema Verifier, Self-Repair Loop & 10-Item D
     });
 
     expect(out.verification.valid).toBe(true);
-    expect(out.verifierTurns[2]!.source).toBe("deterministic_repair");
+    expect(out.verifierTurns[2]!.source).toBe("rule_based_repair");
     expect(out.verifierTurns[2]!.repairsApplied.length).toBeGreaterThanOrEqual(3);
     expect(out.compiledAst.actions[0]).toMatchObject({
       kind: "SET_COLUMN",

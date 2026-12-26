@@ -45,7 +45,7 @@ export interface AiTextGenerator {
 
 export interface VerifierTurnTrace {
   turn: number;
-  source: "workers_ai" | "deterministic_repair" | "pattern_compiler";
+  source: "workers_ai" | "rule_based_repair" | "pattern_compiler";
   valid: boolean;
   diagnostics: VerificationDiagnostic[];
   repairsApplied: string[];
@@ -317,7 +317,7 @@ export async function compileAndVerifyRecipe(
           const repairedCheck = verifyRecipeAst(repairedAst, req.schema, req.existingActiveRecipes);
           verifierTurns.push({
             turn,
-            source: "deterministic_repair",
+            source: "rule_based_repair",
             valid: repairedCheck.valid,
             diagnostics: repairedCheck.diagnostics,
             repairsApplied,

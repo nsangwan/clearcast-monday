@@ -626,7 +626,7 @@ describe("Polar checkout navigation", () => {
       { method, headers: { ...headers, ...changes } }), bindings, ctx);
     await waitOnExecutionContext(ctx);
     expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toBe(target);
+    expect(res.headers.get("location")?.split("?")[0]).toBe(target);
   }
 
   it("redirects both tiers and sends only an opaque, keyed actor", async () => {

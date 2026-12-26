@@ -7,7 +7,6 @@ import { compileNaturalLanguagePattern } from "./compiler/pattern-compiler";
 import { verifyRecipeAst } from "./compiler/verifier";
 import {
   BILLING_CURRENCIES,
-  resolveCheckoutConfig,
   type ConversionBindings
 } from "./conversion";
 import { DEFAULT_SANDBOX_ITEMS, DEFAULT_SANDBOX_SCHEMA } from "./data/sandbox-board";
@@ -21,10 +20,6 @@ export const MCP_SERVER_TITLE = "ClearCast for monday.com — Formula Compiler &
 export const MCP_SERVER_VERSION = "1.0.0";
 export const MCP_HTTP_METHODS = ["GET", "HEAD", "POST", "OPTIONS"] as const;
 
-export const DEFAULT_POLAR_PRO_CHECKOUT_URL =
-  "https://buy.polar.sh/polar_cl_5mDPNkywMomK3lsPUqN21RVQ5ebULhx8WhkTk19vQOD";
-export const DEFAULT_POLAR_ENTERPRISE_CHECKOUT_URL =
-  "https://buy.polar.sh/polar_cl_PzYfmLRFPnxEtzZ1aFanGx9mJZ1qOENHiWMqr4LwNaU";
 export const WISE_B2B_UPGRADE_URL = `${CLEARCAST_BASE_URL}/?upgrade=wise`;
 
 const PRO_URL = `${CLEARCAST_BASE_URL}/checkout/pro`;
@@ -91,9 +86,7 @@ export interface UpgradeMetadata {
   pricingUrl: string;
 }
 
-// The REST compiler passes its configured Polar checkout. MCP publishes stable first-party links.
-export function buildUpgradeMetadata(env?: ConversionBindings): UpgradeMetadata {
-  const checkout = env ? resolveCheckoutConfig(env).checkout : undefined;
+export function buildUpgradeMetadata(): UpgradeMetadata {
   return {
     free: { priceUsdMonthly: 0, monthlyTokens: monthlyTokens.free, maxDryRunItems: 10, formulaCalls: "unlimited" },
     activation: `Contact ${SUPPORT_EMAIL} for a receipt after payment. Use Authorization: Bearer <receipt> on /api/v1/entitlement, board APIs and /mcp.`,
@@ -101,13 +94,13 @@ export function buildUpgradeMetadata(env?: ConversionBindings): UpgradeMetadata 
       monthlyTokens: monthlyTokens.pro,
       plan: "ClearCast Pro",
       priceUsdMonthly: 19,
-      checkoutUrl: checkout?.pro ?? PRO_URL
+      checkoutUrl: PRO_URL
     },
     enterprise: {
       monthlyTokens: monthlyTokens.enterprise,
       plan: "ClearCast Enterprise",
       priceUsdMonthly: 79,
-      checkoutUrl: checkout?.enterprise ?? ENTERPRISE_URL
+      checkoutUrl: ENTERPRISE_URL
     },
     wiseB2b: {
       plan: "ClearCast Wise B2B Invoice",

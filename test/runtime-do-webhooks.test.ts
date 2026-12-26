@@ -407,7 +407,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
       expect(await shortRes.json()).toMatchObject({
         error: expect.any(String), code: -32602,
         repairHint: { rule: "PROMPT_TOO_SHORT", minimalValidExample: { prompt: expect.any(String) } },
-        _meta: { upgrade: { pro: { checkoutUrl: env.POLAR_CHECKOUT_PRO_URL } } }
+        _meta: { upgrade: { pro: { checkoutUrl: "https://clearcast.pistacks.com/checkout/pro" } } }
       });
       expect(captured).toEqual([]);
       expect(sentryEnvelopes).toEqual([]);

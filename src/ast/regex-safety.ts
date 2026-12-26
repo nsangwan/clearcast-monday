@@ -26,7 +26,7 @@ export function validateSafeRegexPattern(pattern: string): RegexSafetyCheck {
   if (/\\[1-9]|\\k</.test(pattern)) {
     return {
       safe: false,
-      reason: "Backreferences are disallowed in deterministic safe regex extraction."
+      reason: "Backreferences are disallowed in safe regex extraction."
     };
   }
 
