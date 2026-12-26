@@ -1,4 +1,3 @@
-import { feedbackForm } from "./feedback";
 import { VERIFIED_RECIPE_TEMPLATES } from "../templates/recipes";
 import { escapeHtml } from "./styles";
 
@@ -230,7 +229,7 @@ export function renderPostCompileProCardHtml(
     ${deliverablesHtml}
   </ul>
   <div class="pro-card-footer">
-    <div>${polarCtaHtml}${polarUrl ? feedbackForm : ""}</div>
+    ${polarCtaHtml}
     <button
       type="button"
       id="btn-open-wise-invoice"

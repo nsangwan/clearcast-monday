@@ -308,8 +308,7 @@ export function renderStudioPage(opts: {
           <div class="btn-row" style="align-items:flex-start">
             <button type="button" class="btn btn-secondary js-run-preset" id="hero-sample"
               data-preset-id="${FORMULA_PRESETS[0]!.id}" data-prompt="${escapeHtml(FORMULA_PRESETS[0]!.prompt)}">Compile a sample formula</button>
-            ${polarProUrl ? `<div><a class="btn btn-primary" href="/checkout/pro" target="_blank" rel="noopener">Get Pro · $19/mo</a>
-              ${feedbackForm}</div>` : ""}
+            ${polarProUrl ? `<a class="btn btn-primary" href="/checkout/pro" target="_blank" rel="noopener">Get Pro · $19/mo</a>` : ""}
           </div>
           <div class="kpi-grid" aria-label="Live board runtime telemetry">
             <div class="kpi-card">

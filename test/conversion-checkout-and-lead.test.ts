@@ -676,7 +676,10 @@ it("keeps public pages and MCP discovery free of banned copy and cold-load conve
       if (path.includes("server-card")) expect(res.headers.has("Set-Cookie")).toBe(false);
       const body = await res.text();
       expect(body.match(banned), path).toBeNull();
-      if (path === "/" || path === "/pricing") {
+      if (path === "/") {
+        expect(body.match(/Need a lower price\?/g)).toHaveLength(1);
+        expect(body).toMatch(/id="standalone-polar-cta"[^>]*>[^<]+<\/a>\s*<details class="price-feedback">\s*<summary>Need a lower price\? Tell us what's fair\.<\/summary>/);
+      } else if (path === "/pricing") {
         expect(body).toMatch(/href="\/checkout\/pro"[^>]*>Get Pro · \$19\/mo<\/a>\s*<details class="price-feedback">/);
       }
     }

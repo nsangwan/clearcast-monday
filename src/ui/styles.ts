@@ -449,7 +449,6 @@ select:focus-visible,
   max-width: 32rem;
   color: var(--text-muted);
 }
-.hero .price-feedback, .hero .price-feedback summary:hover, .hero .price-feedback label { color: #e0e7ff; }
 .price-feedback summary {
   cursor: pointer;
   text-decoration: underline;
@@ -674,6 +673,37 @@ tbody th {
 .diff-after {
   color: var(--success);
   font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .hero-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .diff-specimen {
+    container-type: inline-size;
+    --label-2: "Before";
+    --label-3: "After Preview";
+    overflow-wrap: anywhere;
+  }
+
+  .diff-specimen__hdr .pill {
+    color: var(--success);
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .diff-specimen__table .diff-before {
+    text-decoration: none;
+  }
+
+  .tablist.scroller {
+    flex-direction: column;
+  }
+
+  .tablist button {
+    text-align: start;
+  }
 }
 
 .template-grid {
