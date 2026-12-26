@@ -5,10 +5,12 @@ import {
   formatUtcIsoDate,
   parseUtcIsoDate
 } from "./date-math";
+import { normalizeNumericCell, roundHalfAwayFromZero } from "./normalize";
 import { executeSafeRegexExtract } from "./regex-safety";
 import type {
   AstExpr,
   BoardSchema,
+  ChildRollupTrace,
   ClearCastRecipeAst,
   ColumnMutationResult,
   ComparatorOp,
@@ -38,6 +40,7 @@ interface EvalContext {
   holidays: ReadonlySet<string>;
   referenceDate: string;
   warnings: Set<string>;
+  childTraces: ChildRollupTrace[];
 }
 
 function isEmptyValue(val: EvalValue | undefined): boolean {
@@ -57,27 +60,14 @@ function isEmptyValue(val: EvalValue | undefined): boolean {
 }
 
 function toFiniteNumber(val: EvalValue | undefined, ctx: EvalContext, hint?: string): number {
-  if (typeof val === "number") {
-    if (Number.isFinite(val)) {
-      return val;
-    }
-    if (hint) {
-      ctx.warnings.add(`Non-finite numeric value in ${hint} coalesced to 0.`);
-    }
-    return 0;
+  const norm = normalizeNumericCell(val);
+  if (norm.kind === "valid" || norm.kind === "ambiguous") {
+    return norm.value;
   }
-  if (typeof val === "boolean") {
-    return val ? 1 : 0;
-  }
-  if (typeof val === "string") {
-    const cleaned = val.replace(/[$,%\s]/g, "");
-    if (cleaned === "") {
-      return 0;
-    }
-    const parsed = Number(cleaned);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
+  if (norm.kind === "invalid") {
+    ctx.warnings.add(
+      `${norm.reason}${hint ? ` in ${hint}` : ""} on item "${ctx.item.name}" — treated as 0.`
+    );
   }
   return 0;
 }
@@ -134,19 +124,13 @@ function evaluateComparator(
       .includes(toStringValue(right).toLowerCase());
   }
 
-  // Numeric comparison if both sides parse cleanly as numbers
+  // Numeric comparison using shared normalizer (handles €20, $1,250, ($500), etc.)
+  const leftNorm = normalizeNumericCell(left);
+  const rightNorm = normalizeNumericCell(right);
   const leftNum =
-    typeof left === "number"
-      ? left
-      : typeof left === "string" && left.trim() !== ""
-        ? Number(left)
-        : NaN;
+    leftNorm.kind === "valid" || leftNorm.kind === "ambiguous" ? leftNorm.value : NaN;
   const rightNum =
-    typeof right === "number"
-      ? right
-      : typeof right === "string" && right.trim() !== ""
-        ? Number(right)
-        : NaN;
+    rightNorm.kind === "valid" || rightNorm.kind === "ambiguous" ? rightNorm.value : NaN;
 
   if (Number.isFinite(leftNum) && Number.isFinite(rightNum)) {
     switch (comparator) {
@@ -239,34 +223,67 @@ function getSourceRows(item: MondayBoardItem, source: RowSource): MondayChildRow
 
 function extractConvertedNumeric(
   row: MondayChildRow,
+  source: RowSource,
   targetColumnId: string,
   conversion: CurrencyConversionSpec | undefined,
+  matched: boolean,
   ctx: EvalContext
-): number {
-  const raw = row.values[targetColumnId];
-  const base = toFiniteNumber(raw ?? 0, ctx, targetColumnId);
-  if (!conversion) {
-    return base;
+): { valid: boolean; value: number } {
+  const raw = row.values[targetColumnId] ?? null;
+  const norm = normalizeNumericCell(raw);
+  const isValid = norm.kind === "valid" || norm.kind === "ambiguous";
+  if (norm.kind === "invalid") {
+    ctx.warnings.add(
+      `${norm.reason} in ${targetColumnId} on "${row.name}" (parent "${ctx.item.name}") — excluded from rollup.`
+    );
   }
-  const currencyRaw = row.values[conversion.currencyColumnId];
-  const code = typeof currencyRaw === "string" ? currencyRaw.trim().toUpperCase() : "";
-  if (!code) {
-    return base * (conversion.defaultRate ?? 1);
-  }
-  const matchedRate = conversion.rates[code];
-  if (typeof matchedRate === "number" && Number.isFinite(matchedRate)) {
-    if (matchedRate !== 1) {
-      ctx.warnings.add(
-        `Applied currency rate ${code} × ${matchedRate} on item "${ctx.item.name}".`
-      );
+  const base = isValid ? norm.value : 0;
+
+  // Currency precedence: explicit row currency column > embedded cell symbol > board default USD
+  const explicitRaw = conversion ? row.values[conversion.currencyColumnId] : undefined;
+  const explicitCode =
+    typeof explicitRaw === "string" && explicitRaw.trim().length > 0
+      ? explicitRaw.trim().toUpperCase()
+      : undefined;
+  const embeddedCode = isValid ? norm.currency : undefined;
+  const code = explicitCode ?? embeddedCode ?? "USD";
+
+  let rate = 1;
+  if (conversion) {
+    const matchedRate = conversion.rates[code];
+    if (typeof matchedRate === "number" && Number.isFinite(matchedRate)) {
+      rate = matchedRate;
+      if (matched && isValid && matchedRate !== 1) {
+        ctx.warnings.add(
+          `Applied currency rate ${code} × ${matchedRate} on item "${ctx.item.name}".`
+        );
+      }
+    } else {
+      rate = conversion.defaultRate ?? 1;
+      if (matched && isValid) {
+        ctx.warnings.add(
+          `Unknown currency "${code}" on item "${ctx.item.name}" defaulted to rate ${rate}.`
+        );
+      }
     }
-    return base * matchedRate;
   }
-  const fallbackRate = conversion.defaultRate ?? 1;
-  ctx.warnings.add(
-    `Unknown currency "${code}" on item "${ctx.item.name}" defaulted to rate ${fallbackRate}.`
-  );
-  return base * fallbackRate;
+
+  const converted = roundHalfAwayFromZero(base * rate, 2);
+  ctx.childTraces.push({
+    source,
+    childId: row.id,
+    childName: row.name,
+    targetColumnId,
+    rawValue: raw,
+    numericValue: isValid ? base : null,
+    currency: code,
+    exchangeRate: rate,
+    convertedValue: matched && isValid ? converted : 0,
+    matched
+  });
+
+  // Return the exact 2-decimal rounded value so evaluator totals & XLSX ROUND(E*G,2) always agree
+  return { valid: isValid, value: converted };
 }
 
 export function evaluateAstExpr(expr: AstExpr, ctx: EvalContext, depth: number = 0): EvalValue {
@@ -330,9 +347,7 @@ export function evaluateAstExpr(expr: AstExpr, ctx: EvalContext, depth: number =
 
     case "ROUND": {
       const val = toFiniteNumber(evaluateAstExpr(expr.value, ctx, depth + 1), ctx);
-      const decimals = Math.max(0, Math.min(6, Math.trunc(expr.decimals)));
-      const factor = 10 ** decimals;
-      return Math.round((val + Number.EPSILON) * factor) / factor;
+      return roundHalfAwayFromZero(val, expr.decimals);
     }
 
     case "MIN": {
@@ -381,35 +396,61 @@ export function evaluateAstExpr(expr: AstExpr, ctx: EvalContext, depth: number =
 
     case "SUM_WHERE": {
       const rows = getSourceRows(ctx.item, expr.source);
-      const matched = rows.filter((r) => matchesRowPredicate(r, expr.where));
-      if (matched.length === 0) {
+      let matchedCount = 0;
+      let sum = 0;
+      for (const row of rows) {
+        const matched = matchesRowPredicate(row, expr.where);
+        const extracted = extractConvertedNumeric(
+          row,
+          expr.source,
+          expr.targetColumnId,
+          expr.currencyConversion,
+          matched,
+          ctx
+        );
+        if (matched) {
+          matchedCount++;
+          if (extracted.valid) {
+            sum += extracted.value;
+          }
+        }
+      }
+      if (matchedCount === 0) {
         ctx.warnings.add(
           `Item "${ctx.item.name}" matched 0 ${expr.source === "subitems" ? "subitems" : "connected rows"} for SUM_WHERE — coalesced to 0.`
         );
         return 0;
-      }
-      let sum = 0;
-      for (const row of matched) {
-        sum += extractConvertedNumeric(row, expr.targetColumnId, expr.currencyConversion, ctx);
       }
       return Math.round((sum + Number.EPSILON) * 100) / 100;
     }
 
     case "AVG_WHERE": {
       const rows = getSourceRows(ctx.item, expr.source);
-      const matched = rows.filter((r) => matchesRowPredicate(r, expr.where));
-      if (matched.length === 0) {
+      let validCount = 0;
+      let sum = 0;
+      for (const row of rows) {
+        const matched = matchesRowPredicate(row, expr.where);
+        const extracted = extractConvertedNumeric(
+          row,
+          expr.source,
+          expr.targetColumnId,
+          expr.currencyConversion,
+          matched,
+          ctx
+        );
+        if (matched && extracted.valid) {
+          validCount++;
+          sum += extracted.value;
+        }
+      }
+      if (validCount === 0) {
         const fallback = expr.onEmpty ?? 0;
         ctx.warnings.add(
-          `Item "${ctx.item.name}" matched 0 ${expr.source === "subitems" ? "subitems" : "connected rows"} for AVG_WHERE — returned fallback ${fallback}.`
+          `Item "${ctx.item.name}" matched 0 numeric ${expr.source === "subitems" ? "subitems" : "connected rows"} for AVG_WHERE — returned fallback ${fallback}.`
         );
         return fallback;
       }
-      let sum = 0;
-      for (const row of matched) {
-        sum += extractConvertedNumeric(row, expr.targetColumnId, expr.currencyConversion, ctx);
-      }
-      return Math.round((sum / matched.length + Number.EPSILON) * 100) / 100;
+      return Math.round((sum / validCount + Number.EPSILON) * 100) / 100;
     }
 
     case "COUNT_WHERE": {
@@ -433,7 +474,11 @@ export function evaluateAstExpr(expr: AstExpr, ctx: EvalContext, depth: number =
     case "BUSINESS_DAYS_BETWEEN": {
       const start = evaluateAstExpr(expr.startDate, ctx, depth + 1);
       const end = evaluateAstExpr(expr.endDate, ctx, depth + 1);
-      const res = businessDaysBetween(start, end, ctx.holidays);
+      const res = businessDaysBetween(start, end, ctx.holidays, (actual) => {
+        ctx.warnings.add(
+          `Date range (${actual} days) on item "${ctx.item.name}" exceeded 3,650-day bound and was clamped.`
+        );
+      });
       if (res === null) {
         ctx.warnings.add(
           `Missing or invalid date in BUSINESS_DAYS_BETWEEN on item "${ctx.item.name}" — coalesced to 0.`
@@ -446,7 +491,11 @@ export function evaluateAstExpr(expr: AstExpr, ctx: EvalContext, depth: number =
     case "ADD_BUSINESS_DAYS": {
       const start = evaluateAstExpr(expr.startDate, ctx, depth + 1);
       const days = toFiniteNumber(evaluateAstExpr(expr.days, ctx, depth + 1), ctx);
-      const res = addBusinessDays(start, days, ctx.holidays);
+      const res = addBusinessDays(start, days, ctx.holidays, (actual) => {
+        ctx.warnings.add(
+          `Business-day offset (${actual} days) on item "${ctx.item.name}" exceeded 3,650-day bound and was clamped.`
+        );
+      });
       if (res === null) {
         ctx.warnings.add(
           `Missing start date in ADD_BUSINESS_DAYS on item "${ctx.item.name}" — kept empty.`
@@ -462,7 +511,12 @@ export function evaluateAstExpr(expr: AstExpr, ctx: EvalContext, depth: number =
         target,
         ctx.referenceDate,
         Boolean(expr.businessDaysOnly),
-        ctx.holidays
+        ctx.holidays,
+        (actual) => {
+          ctx.warnings.add(
+            `Target date span (${actual} days) on item "${ctx.item.name}" exceeded 3,650-day bound and was clamped.`
+          );
+        }
       );
       if (res === null) {
         ctx.warnings.add(
@@ -639,7 +693,8 @@ export function evaluateRecipeOnItem(
     workingValues,
     holidays,
     referenceDate,
-    warnings: new Set<string>()
+    warnings: new Set<string>(),
+    childTraces: []
   };
 
   const mutationMap = new Map<
@@ -674,8 +729,10 @@ export function evaluateRecipeOnItem(
   return {
     itemId: item.id,
     itemName: item.name,
+    ...(item.group ? { group: item.group } : {}),
     mutations,
     warnings: Array.from(ctx.warnings),
+    ...(ctx.childTraces.length > 0 ? { childTraces: ctx.childTraces } : {}),
     mondayColumnValuesPayload,
     executionTimeMs
   };

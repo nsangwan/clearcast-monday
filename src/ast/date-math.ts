@@ -1,18 +1,53 @@
 const MS_PER_DAY = 86_400_000;
+export const MAX_BUSINESS_DAY_SPAN = 3650;
+
+export interface ParsedTimelineRange {
+  startDate: string;
+  endDate: string;
+}
 
 /**
- * Parses an ISO date string (YYYY-MM-DD or ISO timestamp) into a UTC midnight Date.
- * Returns null if empty or unparseable.
+ * Parses a monday.com Timeline string such as "2026-12-01 - 2026-12-15"
+ * or "12/01/2026 - 12/15/2026" BEFORE ordinary date parsing so end dates
+ * are never silently discarded.
  */
-export function parseUtcIsoDate(raw: unknown): Date | null {
-  if (typeof raw !== "string") {
-    return null;
-  }
+export function parseTimelineRange(raw: unknown): ParsedTimelineRange | null {
+  if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
-  if (!trimmed) {
+  if (!trimmed) return null;
+  const rangeMatch = /^(.+?)\s+(?:-|–|—|to)\s+(.+)$/i.exec(trimmed);
+  if (!rangeMatch) return null;
+  const start = parseSingleUtcDate(rangeMatch[1]!.trim());
+  const end = parseSingleUtcDate(rangeMatch[2]!.trim());
+  if (!start || !end) return null;
+  return {
+    startDate: formatUtcIsoDate(start),
+    endDate: formatUtcIsoDate(end)
+  };
+}
+
+/**
+ * Converts an Excel serial date number into a UTC Date.
+ * Supports both 1900 (Windows/default, handling Lotus 1-2-3 leap-year serial 60)
+ * and 1904 (legacy Mac) workbook date systems.
+ */
+export function excelSerialToUtcDate(serial: number, use1904: boolean = false): Date | null {
+  if (!Number.isFinite(serial) || serial < 1 || serial > 2958465) {
     return null;
   }
-  const isoPrefix = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  const wholeDays = Math.floor(serial);
+  if (use1904) {
+    const epoch1904 = Date.UTC(1904, 0, 1);
+    return new Date(epoch1904 + wholeDays * MS_PER_DAY);
+  }
+  // 1900 system: serial 1 = 1900-01-01; serial 60 is the non-existent 1900-02-29 (Lotus bug)
+  const adjusted = wholeDays > 60 ? wholeDays - 1 : wholeDays;
+  const epoch1899 = Date.UTC(1899, 11, 31);
+  return new Date(epoch1899 + adjusted * MS_PER_DAY);
+}
+
+function parseSingleUtcDate(trimmed: string): Date | null {
+  const isoPrefix = /^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/.exec(trimmed);
   if (isoPrefix) {
     const year = Number(isoPrefix[1]);
     const month = Number(isoPrefix[2]);
@@ -31,6 +66,26 @@ export function parseUtcIsoDate(raw: unknown): Date | null {
     return dt;
   }
 
+  // US MM/DD/YYYY (default regional format)
+  const slashMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  if (slashMatch) {
+    const first = Number(slashMatch[1]);
+    const second = Number(slashMatch[2]);
+    const year = Number(slashMatch[3]);
+    const month = first > 12 && second <= 12 ? second : first;
+    const day = first > 12 && second <= 12 ? first : second;
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (
+      dt.getUTCFullYear() !== year ||
+      dt.getUTCMonth() !== month - 1 ||
+      dt.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return dt;
+  }
+
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) {
     return null;
@@ -38,6 +93,28 @@ export function parseUtcIsoDate(raw: unknown): Date | null {
   return new Date(
     Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate())
   );
+}
+
+/**
+ * Parses an ISO date string (YYYY-MM-DD, ISO timestamp, MM/DD/YYYY, or Timeline range)
+ * into a UTC midnight Date. For Timeline ranges, defaults to startDate unless endpoint="end".
+ */
+export function parseUtcIsoDate(
+  raw: unknown,
+  endpoint: "start" | "end" = "start"
+): Date | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const timeline = parseTimelineRange(trimmed);
+  if (timeline) {
+    return parseSingleUtcDate(endpoint === "end" ? timeline.endDate : timeline.startDate);
+  }
+  return parseSingleUtcDate(trimmed);
 }
 
 export function formatUtcIsoDate(date: Date): string {
@@ -60,19 +137,16 @@ export function isBusinessDay(date: Date, holidays: ReadonlySet<string>): boolea
 
 /**
  * Computes signed business days between startIso (exclusive of start day, inclusive of end day)
- * matching standard SLA business-day elapsed math:
- * - Same day -> 0
- * - Friday to Monday (no holidays) -> 1
- * - Monday to Friday (no holidays) -> 4
- * - Reversed range (start > end) -> negative business days.
+ * matching standard SLA business-day elapsed math.
  */
 export function businessDaysBetween(
   startRaw: unknown,
   endRaw: unknown,
-  holidays: ReadonlySet<string> = new Set()
+  holidays: ReadonlySet<string> = new Set(),
+  onClamp?: (actualDays: number) => void
 ): number | null {
-  const start = parseUtcIsoDate(startRaw);
-  const end = parseUtcIsoDate(endRaw);
+  const start = parseUtcIsoDate(startRaw, "start");
+  const end = parseUtcIsoDate(endRaw, "end");
   if (!start || !end) {
     return null;
   }
@@ -82,8 +156,10 @@ export function businessDaysBetween(
     return 0;
   }
 
-  // Bound extreme ranges (> 3,650 days = 10 years) safely
-  const clampedSpan = Math.min(Math.abs(diffDays), 3650);
+  if (Math.abs(diffDays) > MAX_BUSINESS_DAY_SPAN && onClamp) {
+    onClamp(Math.abs(diffDays));
+  }
+  const clampedSpan = Math.min(Math.abs(diffDays), MAX_BUSINESS_DAY_SPAN);
   const sign = diffDays > 0 ? 1 : -1;
   let count = 0;
 
@@ -103,14 +179,20 @@ export function businessDaysBetween(
 export function addBusinessDays(
   startRaw: unknown,
   daysRaw: number,
-  holidays: ReadonlySet<string> = new Set()
+  holidays: ReadonlySet<string> = new Set(),
+  onClamp?: (actualDays: number) => void
 ): string | null {
-  const start = parseUtcIsoDate(startRaw);
+  const start = parseUtcIsoDate(startRaw, "start");
   if (!start || !Number.isFinite(daysRaw)) {
     return null;
   }
 
-  const targetSteps = Math.trunc(Math.max(-3650, Math.min(3650, daysRaw)));
+  if (Math.abs(daysRaw) > MAX_BUSINESS_DAY_SPAN && onClamp) {
+    onClamp(Math.abs(Math.trunc(daysRaw)));
+  }
+  const targetSteps = Math.trunc(
+    Math.max(-MAX_BUSINESS_DAY_SPAN, Math.min(MAX_BUSINESS_DAY_SPAN, daysRaw))
+  );
   if (targetSteps === 0) {
     return formatUtcIsoDate(start);
   }
@@ -140,13 +222,14 @@ export function daysUntilDate(
   targetRaw: unknown,
   referenceIso: string,
   businessDaysOnly: boolean = false,
-  holidays: ReadonlySet<string> = new Set()
+  holidays: ReadonlySet<string> = new Set(),
+  onClamp?: (actualDays: number) => void
 ): number | null {
   if (businessDaysOnly) {
-    return businessDaysBetween(referenceIso, targetRaw, holidays);
+    return businessDaysBetween(referenceIso, targetRaw, holidays, onClamp);
   }
-  const ref = parseUtcIsoDate(referenceIso);
-  const target = parseUtcIsoDate(targetRaw);
+  const ref = parseUtcIsoDate(referenceIso, "start");
+  const target = parseUtcIsoDate(targetRaw, "end");
   if (!ref || !target) {
     return null;
   }

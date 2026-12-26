@@ -66,6 +66,7 @@ export function renderStudioPage(opts: {
   mode: "landing" | "board_view";
   boardId: string;
   schema: BoardSchema;
+  advisorInstanceName?: string;
   local?: boolean;
   checkoutConfig?: CheckoutConfigResponse;
 }): string {
@@ -393,10 +394,23 @@ export function renderStudioPage(opts: {
         <div class="panel-inner">
           <div class="studio-grid">
             <div class="card">
-              <h2 id="compile-form-heading">Step 1: Build &amp; Preview Your Formula Across 10 Board Items</h2>
+              <h2 id="compile-form-heading">Step 1: Upload Your Board or Preview a Formula</h2>
+              <div id="board-upload-dropzone" class="upload-dropzone" role="region" aria-label="Upload monday.com board export">
+                <div>
+                  <strong>Use your own monday.com board</strong>
+                  <div class="field-hint">Drop an exported <code>.xlsx</code>, <code>.csv</code>, or <code>.json</code> file (multi-group &amp; subitems supported).</div>
+                </div>
+                <div class="btn-row">
+                  <input type="file" id="board-file-input" accept=".xlsx,.csv,.json" hidden>
+                  <button type="button" id="btn-choose-board-file" class="btn btn-secondary">Upload Board File</button>
+                  <button type="button" id="btn-reset-board" class="btn btn-secondary" hidden>Reset Board</button>
+                </div>
+              </div>
+              <div id="intake-reconciliation-banner" hidden></div>
+
               <div class="preset-launcher" aria-labelledby="preset-launcher-label">
                 <div id="preset-launcher-label" class="preset-launcher-heading">
-                  1-Click Live Formula Presets <span class="muted">(previews 10 items immediately — 0 monday AI credits)</span>
+                  1-Click Live Formula Presets <span class="muted">(0 monday AI credits)</span>
                 </div>
                 <div class="preset-grid">
                   ${presetsHtml}
@@ -406,13 +420,13 @@ export function renderStudioPage(opts: {
                 <input type="hidden" id="board-id-input" name="boardId" value="${escapeHtml(opts.boardId)}">
                 <div class="form-group">
                   <label for="formula-prompt">Plain-English Formula &amp; Rollup Rule <span aria-hidden="true">*</span></label>
-                  <span id="formula-prompt-hint" class="field-hint">Describe which subitems, connected rows, or columns to calculate and which target columns to write. Previews safely without altering live rows.</span>
+                  <span id="formula-prompt-hint" class="field-hint">Describe which subitems, connected rows, or columns to calculate and which target columns to write.</span>
                   <textarea
                     id="formula-prompt"
                     name="prompt"
                     required
                     minlength="4"
-                    placeholder="Describe which monday.com columns to compute and update — or click a 1-click preset above..."
+                    placeholder="Describe which monday.com columns to compute and update — or click a preset above..."
                     aria-describedby="formula-prompt-hint formula-prompt-guidance formula-prompt-error"
                   >${escapeHtml(defaultPrompt)}</textarea>
                   <div id="formula-prompt-guidance" class="field-guidance field-guidance--ok" aria-live="polite"></div>
@@ -420,13 +434,19 @@ export function renderStudioPage(opts: {
                 </div>
                 <div class="btn-row">
                   <button type="submit" id="compile-submit-btn" class="btn btn-primary">
-                    Preview 10-Item Before → After Column Diff
+                    Preview Before → After Diff
+                  </button>
+                  <button type="button" id="btn-open-advisor" class="btn btn-secondary">
+                    Open Formula Advisor Chat
                   </button>
                   <button type="button" id="activate-recipe-btn" class="btn btn-success" disabled>
-                    Activate Formula on Board (Preview first)
+                    Activate Formula on Board
                   </button>
                 </div>
               </form>
+              <div id="advisor-shell" class="advisor-shell" hidden>
+                <div id="cast-advisor-root"></div>
+              </div>
               <p class="field-hint" style="margin-block-end:0.65rem;">${retentionNotice}</p>
 
               <details><summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">Optional: Adjust thresholds, currency rates, or status labels</summary>
@@ -479,18 +499,25 @@ export function renderStudioPage(opts: {
           </div>
 
           <section class="card" style="margin-block-start: 1.25rem;" aria-labelledby="dryrun-heading">
-            <h2 id="dryrun-heading">Step 2: 10-Item Before → After Column Diff</h2>
+            <h2 id="dryrun-heading">Step 2: Before → After Column Diff &amp; Audit Exports</h2>
             <div id="dryrun-warnings"></div>
+            <div id="export-deliverables-bar" class="export-bar" hidden>
+              <span class="export-bar__label">Download verified deliverables:</span>
+              <a id="export-xlsx-link" class="btn btn-primary" href="#" download>Audit Workbook (.xlsx)</a>
+              <a id="export-csv-link" class="btn btn-secondary" href="#" download>monday Import (.csv)</a>
+              <a id="export-json-link" class="btn btn-secondary" href="#" download>Rule Spec (.json)</a>
+              <a id="export-html-link" class="btn btn-secondary" href="#" download>Sign-Off Report (.html)</a>
+            </div>
             <div id="post-compile-pro-container" hidden>
               ${renderPostCompileProCardHtml(buildPostCompileProCardModel(), isStandalone ? { standalone: true, polarCheckoutUrl: polarProUrl } : undefined)}
             </div>
             <div id="dryrun-empty" class="banner banner-info">
-              <strong>Ready to Preview:</strong> Click any 1-click preset or <em>Preview 10-Item Before → After Column Diff</em> above to inspect exact cell updates, zero-division guards, and currency conversions across 10 board rows.
+              <strong>Ready to Preview:</strong> Upload a board file, click a preset, or run a preview above to inspect exact cell updates and unlock downloadable audit deliverables.
             </div>
             <div id="dryrun-table-container" hidden>
               <div tabindex="0" role="region" aria-labelledby="dryrun-table-caption" class="table-wrapper">
                 <table style="--label-2: 'Target Column'; --label-3: 'Before Value'; --label-4: 'After Preview Value'; --label-5: 'Update Status';">
-                  <caption id="dryrun-table-caption">10-Item Before → After Column Update Preview</caption>
+                  <caption id="dryrun-table-caption">Before → After Column Update Preview</caption>
                   <thead>
                     <tr>
                       <th scope="col">monday.com Item</th>
@@ -568,7 +595,9 @@ export function renderStudioPage(opts: {
       {
         minPromptLength: MIN_PROMPT_LENGTH,
         guidanceTemplates: PROMPT_GUIDANCE_TEMPLATES,
-        presets: FORMULA_PRESETS.map((p) => ({ id: p.id, label: p.label, prompt: p.prompt }))
+        presets: FORMULA_PRESETS.map((p) => ({ id: p.id, label: p.label, prompt: p.prompt })),
+        advisorInstanceName: opts.advisorInstanceName ?? "",
+        boardName: opts.schema.boardName
       }
     ).replace(/</g, "\\u003c")};
 
@@ -814,6 +843,25 @@ export function renderStudioPage(opts: {
       dryrunEmpty.hidden = renderedRows > 0;
       dryrunTableContainer.hidden = renderedRows === 0;
 
+      const exportBar = document.getElementById("export-deliverables-bar");
+      if (exportBar) {
+        if (data.resultId) {
+          const base =
+            "/api/v1/boards/" +
+            encodeURIComponent(boardIdInput.value) +
+            "/results/" +
+            encodeURIComponent(data.resultId) +
+            "/export/";
+          document.getElementById("export-xlsx-link").href = base + "xlsx";
+          document.getElementById("export-csv-link").href = base + "csv";
+          document.getElementById("export-json-link").href = base + "json";
+          document.getElementById("export-html-link").href = base + "html";
+          exportBar.hidden = false;
+        } else {
+          exportBar.hidden = true;
+        }
+      }
+
       if (postCompileProContainer) {
         if (proCardSummaryEl && data.proUpgrade && data.proUpgrade.summary) {
           proCardSummaryEl.textContent = data.proUpgrade.summary;
@@ -821,6 +869,206 @@ export function renderStudioPage(opts: {
         postCompileProContainer.hidden = false;
       }
     }
+
+    // Board file upload (synchronous FileList snapshotting)
+    const uploadDropzone = document.getElementById("board-upload-dropzone");
+    const fileInput = document.getElementById("board-file-input");
+    const chooseFileBtn = document.getElementById("btn-choose-board-file");
+    const resetBoardBtn = document.getElementById("btn-reset-board");
+    const intakeBanner = document.getElementById("intake-reconciliation-banner");
+
+    async function uploadBoardFile(file) {
+      if (!file) return;
+      chooseFileBtn.disabled = true;
+      chooseFileBtn.textContent = "Importing…";
+      try {
+        const fd = new FormData();
+        fd.append("file", file, file.name);
+        const res = await fetch(
+          "/api/v1/boards/" + encodeURIComponent(boardIdInput.value) + "/import",
+          { method: "POST", body: fd }
+        );
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          showStatusBanner("danger", "Board Import Failed", (data && data.error) || "Could not parse uploaded board.");
+          return;
+        }
+        const rec = data.reconciliation;
+        if (intakeBanner && rec) {
+          intakeBanner.hidden = false;
+          intakeBanner.className = "banner " + (rec.warnings && rec.warnings.length > 0 ? "banner-warn" : "banner-success");
+          intakeBanner.replaceChildren();
+          const st = document.createElement("strong");
+          st.textContent =
+            "Imported " +
+            rec.importedParents +
+            " items" +
+            (rec.importedSubitems > 0 ? " & " + rec.importedSubitems + " subitems" : "") +
+            " across " +
+            Math.max(1, (rec.groupsDetected || []).length) +
+            " group(s): ";
+          const sp = document.createElement("span");
+          sp.textContent =
+            rec.filename +
+            " (rev v" +
+            data.revision +
+            (rec.warnings && rec.warnings.length > 0 ? " · " + rec.warnings.length + " hygiene warning(s)" : "") +
+            ")";
+          intakeBanner.append(st, sp);
+        }
+        if (resetBoardBtn) resetBoardBtn.hidden = false;
+        currentCompiledAst = null;
+        activateBtn.disabled = true;
+        const expBar = document.getElementById("export-deliverables-bar");
+        if (expBar) expBar.hidden = true;
+        dryrunTableContainer.hidden = true;
+        dryrunEmpty.hidden = false;
+        window.dispatchEvent(new CustomEvent("clearcast:board-changed", { detail: { boardName: data.schema.boardName } }));
+        showStatusBanner(
+          "success",
+          "Board Imported",
+          "Loaded " + data.schema.boardName + " (" + data.schema.columns.length + " columns). Run a preview or open Formula Advisor."
+        );
+        await refreshBoardRuntime();
+      } catch {
+        showStatusBanner("danger", "Upload Error", "Network error while uploading your board file.");
+      } finally {
+        chooseFileBtn.disabled = false;
+        chooseFileBtn.textContent = "Upload Board File";
+      }
+    }
+
+    if (chooseFileBtn && fileInput) {
+      chooseFileBtn.addEventListener("click", () => fileInput.click());
+      fileInput.addEventListener("change", () => {
+        const files = Array.from(fileInput.files || []);
+        fileInput.value = "";
+        if (files[0]) void uploadBoardFile(files[0]);
+      });
+    }
+    if (uploadDropzone) {
+      uploadDropzone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        uploadDropzone.classList.add("is-dragover");
+      });
+      uploadDropzone.addEventListener("dragleave", () => {
+        uploadDropzone.classList.remove("is-dragover");
+      });
+      uploadDropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        uploadDropzone.classList.remove("is-dragover");
+        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+        if (files[0]) void uploadBoardFile(files[0]);
+      });
+    }
+    if (resetBoardBtn) {
+      resetBoardBtn.addEventListener("click", async () => {
+        resetBoardBtn.disabled = true;
+        try {
+          const res = await fetch("/api/v1/boards/" + encodeURIComponent(boardIdInput.value), {
+            method: "DELETE"
+          });
+          if (res.ok) {
+            if (intakeBanner) intakeBanner.hidden = true;
+            resetBoardBtn.hidden = true;
+            currentCompiledAst = null;
+            activateBtn.disabled = true;
+            const expBar = document.getElementById("export-deliverables-bar");
+            if (expBar) expBar.hidden = true;
+            dryrunTableContainer.hidden = true;
+            dryrunEmpty.hidden = false;
+            showStatusBanner("info", "Board Reset", "Cleared imported board data and restored the sample board.");
+            await refreshBoardRuntime();
+            window.dispatchEvent(
+              new CustomEvent("clearcast:board-changed", {
+                detail: { boardName: document.getElementById("kpi-board-name").textContent || CLEARCAST_UI_CONFIG.boardName }
+              })
+            );
+          }
+        } finally {
+          resetBoardBtn.disabled = false;
+        }
+      });
+    }
+
+    // Lazy-loaded Formula & Rollup Advisor React island
+    const openAdvisorBtn = document.getElementById("btn-open-advisor");
+    const advisorShell = document.getElementById("advisor-shell");
+    const advisorRoot = document.getElementById("cast-advisor-root");
+    let advisorLoaded = false;
+
+    async function ensureAdvisorMounted() {
+      if (!advisorShell || !advisorRoot) return;
+      advisorShell.hidden = false;
+      if (!document.getElementById("cc-advisor-css")) {
+        const link = document.createElement("link");
+        link.id = "cc-advisor-css";
+        link.rel = "stylesheet";
+        link.href = "/assets/cast-advisor.css";
+        document.head.append(link);
+      }
+      if (!advisorLoaded) {
+        advisorLoaded = true;
+        try {
+          let instanceName = CLEARCAST_UI_CONFIG.advisorInstanceName;
+          let token = undefined;
+          if (!instanceName) {
+            const tokRes = await fetch(
+              "/api/v1/boards/" + encodeURIComponent(boardIdInput.value) + "/advisor-token",
+              { method: "POST" }
+            );
+            if (tokRes.ok) {
+              const tokData = await tokRes.json();
+              instanceName = tokData.advisorInstanceName || "";
+              token = tokData.token;
+            }
+          }
+          const mod = await import("/assets/cast-advisor.js");
+          if (mod && typeof mod.mountCastAdvisor === "function" && instanceName) {
+            mod.mountCastAdvisor(advisorRoot, {
+              boardId: boardIdInput.value,
+              boardName: document.getElementById("kpi-board-name").textContent || CLEARCAST_UI_CONFIG.boardName,
+              advisorInstanceName: instanceName,
+              advisorToken: token
+            });
+          }
+        } catch {
+          advisorLoaded = false;
+          showStatusBanner("warn", "Advisor Unavailable", "Could not load the interactive advisor bundle; use the formula box above.");
+        }
+      }
+    }
+
+    if (openAdvisorBtn) {
+      openAdvisorBtn.addEventListener("click", () => {
+        if (!advisorShell.hidden && advisorLoaded) {
+          advisorShell.hidden = true;
+          openAdvisorBtn.textContent = "Open Formula Advisor Chat";
+        } else {
+          openAdvisorBtn.textContent = "Hide Formula Advisor Chat";
+          void ensureAdvisorMounted();
+        }
+      });
+    }
+
+    window.addEventListener("clearcast:proposal-applied", (evt) => {
+      const detail = evt.detail;
+      if (detail && detail.dryRun) {
+        currentCompiledAst = detail.compiledAst || currentCompiledAst;
+        renderDryRunReport(detail);
+        activateBtn.disabled = false;
+        showStatusBanner(
+          "success",
+          "Advisor Proposal Applied",
+          "Updated preview across " +
+            detail.dryRun.itemsEvaluated +
+            " items (" +
+            detail.dryRun.totalCellMutations +
+            " cell updates). Download your audit deliverables below."
+        );
+        void refreshBoardRuntime();
+      }
+    });
 
 ${
       isStandalone
@@ -981,11 +1229,17 @@ ${
           })
         });
         const data = await res.json();
-        if (!res.ok) {
+        if (!res.ok || !data.ok) {
+          currentCompiledAst = null;
+          activateBtn.disabled = true;
+          const diagMsg =
+            data && data.verification && Array.isArray(data.verification.diagnostics) && data.verification.diagnostics[0]
+              ? data.verification.diagnostics[0].message
+              : null;
           showStatusBanner(
             "danger",
             "Formula Validation Blocked Before Board Write",
-            (data && data.error) || "Schema verification rejected the draft rule; your live monday.com columns remain untouched."
+            (data && data.error) || diagMsg || "Schema verification rejected the draft rule; your live monday.com columns remain untouched."
           );
           return;
         }

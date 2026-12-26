@@ -22,6 +22,9 @@ export type InferredValueType =
 export type VerificationErrorCode =
   | "EMPTY_ACTIONS"
   | "MAX_DEPTH_EXCEEDED"
+  | "MAX_NODES_EXCEEDED"
+  | "MAX_ACTIONS_EXCEEDED"
+  | "CIRCULAR_COLUMN_DEPENDENCY"
   | "UNKNOWN_OPERATOR"
   | "MISSING_COLUMN"
   | "READONLY_TARGET_COLUMN"
@@ -32,6 +35,9 @@ export type VerificationErrorCode =
   | "MISSING_ZERO_DIVISION_GUARD"
   | "UNSAFE_REGEX_PATTERN"
   | "INVALID_CURRENCY_RATE";
+
+const MAX_TOTAL_AST_NODES = 250;
+const MAX_TOTAL_ACTIONS = 32;
 
 export interface VerificationDiagnostic {
   code: VerificationErrorCode;
@@ -843,12 +849,147 @@ function verifyActions(
   });
 }
 
+function collectParentExprReads(expr: AstExpr, out: Set<string>, counter: { nodes: number }): void {
+  counter.nodes++;
+  if (counter.nodes > MAX_TOTAL_AST_NODES + 1) return;
+  switch (expr.op) {
+    case "COLUMN_REF":
+      out.add(`parent:${expr.columnId}`);
+      return;
+    case "ADD":
+    case "SUB":
+    case "MUL":
+      collectParentExprReads(expr.left, out, counter);
+      collectParentExprReads(expr.right, out, counter);
+      return;
+    case "DIV":
+      collectParentExprReads(expr.numerator, out, counter);
+      collectParentExprReads(expr.denominator, out, counter);
+      return;
+    case "PCT":
+      collectParentExprReads(expr.part, out, counter);
+      collectParentExprReads(expr.whole, out, counter);
+      return;
+    case "ROUND":
+    case "FORMAT_ISO_DATE":
+    case "TRIM":
+    case "UPPER":
+    case "LOWER":
+    case "REGEX_EXTRACT":
+      collectParentExprReads(expr.value, out, counter);
+      return;
+    case "MIN":
+    case "MAX":
+    case "LOGIC":
+    case "CONCAT":
+    case "COALESCE":
+      for (const a of expr.args) collectParentExprReads(a, out, counter);
+      return;
+    case "CLAMP":
+      collectParentExprReads(expr.value, out, counter);
+      collectParentExprReads(expr.min, out, counter);
+      collectParentExprReads(expr.max, out, counter);
+      return;
+    case "CMP":
+      collectParentExprReads(expr.left, out, counter);
+      collectParentExprReads(expr.right, out, counter);
+      return;
+    case "NOT":
+    case "IS_EMPTY":
+      collectParentExprReads(expr.arg, out, counter);
+      return;
+    case "BUSINESS_DAYS_BETWEEN":
+      collectParentExprReads(expr.startDate, out, counter);
+      collectParentExprReads(expr.endDate, out, counter);
+      return;
+    case "ADD_BUSINESS_DAYS":
+      collectParentExprReads(expr.startDate, out, counter);
+      collectParentExprReads(expr.days, out, counter);
+      return;
+    case "DAYS_UNTIL":
+      collectParentExprReads(expr.targetDate, out, counter);
+      return;
+    case "IF":
+      collectParentExprReads(expr.condition, out, counter);
+      collectParentExprReads(expr.thenExpr, out, counter);
+      collectParentExprReads(expr.elseExpr, out, counter);
+      return;
+    default:
+      return;
+  }
+}
+
+function buildDependencyEdges(
+  actions: RecipeAction[],
+  edges: Map<string, Set<string>>,
+  inheritedCondReads: Set<string>,
+  counter: { nodes: number; actions: number }
+): void {
+  for (const action of actions) {
+    counter.actions++;
+    if (counter.actions > MAX_TOTAL_ACTIONS + 1) return;
+    if (action.kind === "SET_COLUMN") {
+      const targetKey = `parent:${action.targetColumnId}`;
+      const reads = new Set<string>(inheritedCondReads);
+      collectParentExprReads(action.expression, reads, counter);
+      // Allow intentional sequential self-update (e.g., x = x * 1.1); track distinct cross-column edges
+      reads.delete(targetKey);
+      if (!edges.has(targetKey)) edges.set(targetKey, new Set());
+      for (const r of reads) edges.get(targetKey)!.add(r);
+    } else if (action.kind === "IF_ELSE") {
+      const condReads = new Set<string>(inheritedCondReads);
+      collectParentExprReads(action.condition, condReads, counter);
+      buildDependencyEdges(action.thenActions, edges, condReads, counter);
+      if (action.elseActions) {
+        buildDependencyEdges(action.elseActions, edges, condReads, counter);
+      }
+    }
+  }
+}
+
+function detectDependencyCycle(edges: Map<string, Set<string>>): string[] | null {
+  const state = new Map<string, "visiting" | "visited">();
+  const stack: string[] = [];
+
+  const dfs = (node: string): string[] | null => {
+    state.set(node, "visiting");
+    stack.push(node);
+    const deps = edges.get(node);
+    if (deps) {
+      for (const dep of deps) {
+        if (state.get(dep) === "visiting") {
+          const idx = stack.indexOf(dep);
+          return [...stack.slice(idx), dep].map((k) => k.replace(/^parent:/, ""));
+        }
+        if (!state.has(dep) && edges.has(dep)) {
+          const cycle = dfs(dep);
+          if (cycle) return cycle;
+        }
+      }
+    }
+    stack.pop();
+    state.set(node, "visited");
+    return null;
+  };
+
+  for (const node of edges.keys()) {
+    if (!state.has(node)) {
+      const cycle = dfs(node);
+      if (cycle) return cycle;
+    }
+  }
+  return null;
+}
+
 /**
- * Verifies a full ClearCastRecipeAst statically against a Monday.com BoardSchema.
+ * Verifies a full ClearCastRecipeAst statically against a Monday.com BoardSchema,
+ * including node/action bounds and scope-qualified circular column dependency checks
+ * (both within the recipe and optionally across existing active recipes on the board).
  */
 export function verifyRecipeAst(
   recipe: ClearCastRecipeAst,
-  schema: BoardSchema
+  schema: BoardSchema,
+  existingActiveRecipes: ClearCastRecipeAst[] = []
 ): VerificationResult {
   const diagnostics: VerificationDiagnostic[] = [];
   const parentMap = new Map<string, MondayColumnSchema>(
@@ -870,6 +1011,44 @@ export function verifyRecipeAst(
     });
   } else {
     verifyActions(recipe.actions, schema, parentMap, "actions", diagnostics, refs, 0);
+
+    const edges = new Map<string, Set<string>>();
+    const counter = { nodes: 0, actions: 0 };
+    buildDependencyEdges(recipe.actions, edges, new Set(), counter);
+
+    if (counter.actions > MAX_TOTAL_ACTIONS) {
+      diagnostics.push({
+        code: "MAX_ACTIONS_EXCEEDED",
+        severity: "error",
+        path: "actions",
+        message: `Recipe contains more than the maximum allowed ${MAX_TOTAL_ACTIONS} actions.`
+      });
+    }
+    if (counter.nodes > MAX_TOTAL_AST_NODES) {
+      diagnostics.push({
+        code: "MAX_NODES_EXCEEDED",
+        severity: "error",
+        path: "actions",
+        message: `Recipe exceeds the maximum allowed ${MAX_TOTAL_AST_NODES} expression nodes.`
+      });
+    }
+
+    for (const active of existingActiveRecipes) {
+      const activeCounter = { nodes: 0, actions: 0 };
+      if (Array.isArray(active.actions)) {
+        buildDependencyEdges(active.actions, edges, new Set(), activeCounter);
+      }
+    }
+
+    const cycle = detectDependencyCycle(edges);
+    if (cycle) {
+      diagnostics.push({
+        code: "CIRCULAR_COLUMN_DEPENDENCY",
+        severity: "error",
+        path: "actions",
+        message: `Circular column dependency detected: ${cycle.join(" -> ")}. Break the cycle before activating.`
+      });
+    }
   }
 
   return {

@@ -1,9 +1,14 @@
 import type {
   BoardSchema,
   ClearCastRecipeAst,
+  IdentityProvenance,
   MondayBoardItem
 } from "../ast/types";
-import { runTenItemDryRun, type DryRunReport } from "./dry-run";
+import {
+  buildEmptyDryRunReport,
+  runBoardDryRun,
+  type DryRunReport
+} from "./dry-run";
 import { compileNaturalLanguagePattern } from "./pattern-compiler";
 import {
   attemptDeterministicAstRepair,
@@ -53,6 +58,11 @@ export interface CompileRecipeRequest {
   items: MondayBoardItem[];
   previousAst?: ClearCastRecipeAst;
   aiGenerator?: AiTextGenerator | null;
+  maxDryRunItems?: number;
+  coverageMode?: "sample" | "full";
+  boardRevision?: number;
+  identityProvenance?: IdentityProvenance;
+  existingActiveRecipes?: ClearCastRecipeAst[];
 }
 
 export interface CompileRecipeResponse {
@@ -267,7 +277,7 @@ export async function compileAndVerifyRecipe(
           continue;
         }
 
-        const directCheck = verifyRecipeAst(candidate, req.schema);
+        const directCheck = verifyRecipeAst(candidate, req.schema, req.existingActiveRecipes);
         if (directCheck.valid) {
           verifierTurns.push({
             turn,
@@ -304,7 +314,7 @@ export async function compileAndVerifyRecipe(
             candidate,
             req.schema
           );
-          const repairedCheck = verifyRecipeAst(repairedAst, req.schema);
+          const repairedCheck = verifyRecipeAst(repairedAst, req.schema, req.existingActiveRecipes);
           verifierTurns.push({
             turn,
             source: "deterministic_repair",
@@ -332,7 +342,11 @@ export async function compileAndVerifyRecipe(
       req.schema,
       req.previousAst
     );
-    const patternCheck = verifyRecipeAst(patternAst, req.schema);
+    const patternCheck = verifyRecipeAst(
+      patternAst,
+      req.schema,
+      req.existingActiveRecipes
+    );
     verifierTurns.push({
       turn: verifierTurns.length + 1,
       source: "pattern_compiler",
@@ -346,7 +360,15 @@ export async function compileAndVerifyRecipe(
     compilerEngine = "pattern_compiler_verified";
   }
 
-  const dryRun = runTenItemDryRun(verifiedAst, req.schema, req.items, 10);
+  // Strict pre-execution validity gate: invalid ASTs NEVER execute against board rows.
+  const dryRun = finalVerification.valid
+    ? runBoardDryRun(verifiedAst, req.schema, req.items, {
+        maxItems: req.maxDryRunItems ?? 10,
+        mode: req.coverageMode ?? (req.maxDryRunItems && req.maxDryRunItems > 10 ? "full" : "sample"),
+        revision: req.boardRevision ?? 1,
+        identityProvenance: req.identityProvenance ?? "native_monday_ids"
+      })
+    : buildEmptyDryRunReport(req.schema, req.items.length, req.boardRevision ?? 1);
 
   return {
     compiledAst: verifiedAst,

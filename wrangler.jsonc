@@ -25,6 +25,11 @@
   "ai": {
     "binding": "AI"
   },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
   "send_email": [
     {
       "name": "INTAKE_EMAIL",
@@ -58,6 +63,10 @@
       {
         "name": "FORMULA_BOARD_DO",
         "class_name": "FormulaBoardDO"
+      },
+      {
+        "name": "CAST_ADVISOR",
+        "class_name": "CastAdvisorAgent"
       }
     ]
   },
@@ -68,7 +77,8 @@
         "FormulaBoardDO"
       ]
     },
-    { "tag": "v2", "new_sqlite_classes": ["PolarBilling"] }
+    { "tag": "v2", "new_sqlite_classes": ["PolarBilling"] },
+    { "tag": "v3", "new_sqlite_classes": ["CastAdvisorAgent"] }
   ],
   "vars": {
     "POLAR_PRODUCT_PRO_ID": "10b36d7d-0661-406e-b67d-9a0172ce0648",

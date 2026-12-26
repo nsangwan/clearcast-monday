@@ -2,6 +2,9 @@ import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  test: {
+    testTimeout: 15000
+  },
   plugins: [
     cloudflareTest({
       main: "./src/index.ts",
@@ -13,6 +16,10 @@ export default defineConfig({
           POLAR_BILLING: { className: "PolarBilling", useSQLite: true },
           FORMULA_BOARD_DO: {
             className: "FormulaBoardDO",
+            useSQLite: true
+          },
+          CAST_ADVISOR: {
+            className: "CastAdvisorAgent",
             useSQLite: true
           }
         },

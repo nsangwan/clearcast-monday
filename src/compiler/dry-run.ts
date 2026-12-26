@@ -1,8 +1,11 @@
 import { evaluateRecipeOnItem } from "../ast/evaluator";
 import type {
   BoardSchema,
+  ChildRollupTrace,
   ClearCastRecipeAst,
   ColumnMutationResult,
+  EvaluationCoverage,
+  IdentityProvenance,
   MondayBoardItem,
   MondayColumnType,
   MondayColumnValuesMap
@@ -20,9 +23,11 @@ export interface MondayGraphqlMutationPreview {
 export interface DryRunItemRow {
   itemId: string;
   itemName: string;
+  group?: string;
   changed: boolean;
   diffs: ColumnMutationResult[];
   warnings: string[];
+  childTraces?: ChildRollupTrace[];
   executionTimeMs: number;
   mondayGraphqlPreview: MondayGraphqlMutationPreview | null;
 }
@@ -41,6 +46,7 @@ export interface DryRunReport {
   }>;
   rows: DryRunItemRow[];
   edgeCaseWarnings: string[];
+  coverage?: EvaluationCoverage;
 }
 
 export const MONDAY_CHANGE_MULTIPLE_COLUMNS_MUTATION = `mutation ClearCastUpdateItem($boardId: ID!, $itemId: ID!, $columnValues: JSON!) {
@@ -64,17 +70,54 @@ export function buildMondayMutationPayload(
   };
 }
 
+export function buildEmptyDryRunReport(
+  schema: BoardSchema,
+  totalItems: number = 0,
+  revision: number = 1
+): DryRunReport {
+  return {
+    boardId: schema.boardId,
+    boardName: schema.boardName,
+    itemsEvaluated: 0,
+    itemsChanged: 0,
+    totalCellMutations: 0,
+    totalExecutionTimeMs: 0,
+    columnsTouched: [],
+    rows: [],
+    edgeCaseWarnings: [],
+    coverage: {
+      mode: "full",
+      totalItems,
+      itemsEvaluated: 0,
+      itemsSkipped: totalItems,
+      complete: false,
+      revision
+    }
+  };
+}
+
+export interface BoardDryRunOptions {
+  maxItems?: number;
+  mode?: "sample" | "full";
+  revision?: number;
+  identityProvenance?: IdentityProvenance;
+}
+
 /**
- * Executes a deterministic 10-Item Dry-Run of a verified ClearCastRecipeAst,
- * generating a complete Before -> After column diff table, GraphQL mutation preview,
- * and deduplicated edge-case warnings before the user activates the rule.
+ * Evaluates a verified ClearCastRecipeAst across board items, producing a
+ * Before -> After column diff table, child rollup traces, edge-case warnings,
+ * and explicit EvaluationCoverage metadata.
  */
-export function runTenItemDryRun(
+export function runBoardDryRun(
   recipe: ClearCastRecipeAst,
   schema: BoardSchema,
   items: MondayBoardItem[],
-  maxItems: number = 10
+  opts: BoardDryRunOptions = {}
 ): DryRunReport {
+  const mode = opts.mode ?? "full";
+  const maxItems = opts.maxItems ?? (mode === "sample" ? 10 : 500);
+  const revision = opts.revision ?? 1;
+  const allowGraphqlPreview = (opts.identityProvenance ?? "native_monday_ids") === "native_monday_ids";
   const sample = items.slice(0, maxItems);
   const startedAt = performance.now();
 
@@ -107,19 +150,23 @@ export function runTenItemDryRun(
     rows.push({
       itemId: item.id,
       itemName: item.name,
+      ...(item.group ? { group: item.group } : {}),
       changed: anyChanged,
       diffs: res.mutations,
       warnings: res.warnings,
+      ...(res.childTraces && res.childTraces.length > 0 ? { childTraces: res.childTraces } : {}),
       executionTimeMs: res.executionTimeMs,
-      mondayGraphqlPreview: anyChanged
-        ? buildMondayMutationPayload(schema.boardId, item.id, res.mondayColumnValuesPayload)
-        : null
+      mondayGraphqlPreview:
+        anyChanged && allowGraphqlPreview
+          ? buildMondayMutationPayload(schema.boardId, item.id, res.mondayColumnValuesPayload)
+          : null
     });
   }
 
   const totalExecutionTimeMs =
     Math.round((performance.now() - startedAt) * 1000) / 1000;
 
+  const itemsSkipped = Math.max(0, items.length - sample.length);
   return {
     boardId: schema.boardId,
     boardName: schema.boardName,
@@ -129,6 +176,30 @@ export function runTenItemDryRun(
     totalExecutionTimeMs,
     columnsTouched: Array.from(touchedMap.values()),
     rows,
-    edgeCaseWarnings: Array.from(aggregatedWarnings)
+    edgeCaseWarnings: Array.from(aggregatedWarnings),
+    coverage: {
+      mode,
+      totalItems: items.length,
+      itemsEvaluated: sample.length,
+      itemsSkipped,
+      complete: itemsSkipped === 0,
+      revision
+    }
   };
+}
+
+/**
+ * Backwards-compatible 10-item sample dry-run wrapper (used by /mcp & legacy tests).
+ */
+export function runTenItemDryRun(
+  recipe: ClearCastRecipeAst,
+  schema: BoardSchema,
+  items: MondayBoardItem[],
+  maxItems: number = 10
+): DryRunReport {
+  return runBoardDryRun(recipe, schema, items, {
+    maxItems,
+    mode: maxItems <= 10 ? "sample" : "full",
+    identityProvenance: "native_monday_ids"
+  });
 }

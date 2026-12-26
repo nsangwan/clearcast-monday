@@ -100,11 +100,11 @@ export function renderPrivacyPage(): string {
         <li><strong>Webhook Subscriptions &amp; Drift Alerts (<code>webhooks:write</code>, <code>notifications:write</code>):</strong> Registering item/subitem change listeners and notifying board owners if a renamed column triggers self-healing drift protection.</li>
       </ul>
 
-      <h2>2. Zero-LLM-Token Live Webhook Architecture</h2>
-      <p>AI compilation (via Cloudflare Workers AI on Cloudflare’s edge network) runs <strong>only</strong> when an authorized user compiles a new plain-English formula or requests a self-healing schema drift remap — and receives column schema metadata, not bulk board exports. Once activated, 100% of live monday.com item and subitem webhooks execute our typed JSON AST interpreter with <strong>zero LLM calls and zero external data sharing</strong>.</p>
+      <h2>2. Board Imports, Advisor Transcripts &amp; Zero-Token Webhooks</h2>
+      <p>When you upload a monday.com export (<code>.xlsx</code>, <code>.csv</code>, or <code>.json</code>) or ask the Formula Advisor to inspect edge cases and propose rules, your board rows and conversation history are isolated inside your session workspace so you can preview full-board impacts and download verified exports. Live monday.com webhook executions run exclusively on verified rules with zero AI calls and zero external data sharing.</p>
 
-      <h2>3. Per-Board Storage Isolation &amp; Retention</h2>
-      <p>Compiled recipe ASTs, recent execution ledger metrics, and schema drift alerts are isolated per monday.com board inside dedicated Cloudflare SQLite Durable Objects encrypted at rest and in transit (TLS 1.3). Uninstalling ClearCast or deleting recipes permanently purges the associated board recipes and execution ledger within 24 hours.</p>
+      <h2>3. Workspace Isolation, Retention &amp; Deletion</h2>
+      <p>Imported boards, verified dry-run results (up to the 5 most recent snapshots), active rules, and advisor conversations are isolated per workspace and encrypted in transit (TLS 1.3) and at rest. You can clear your advisor conversation or delete your imported board data independently at any time from the Studio interface, or uninstall ClearCast to purge board state within 24 hours.</p>
 
       <h2>4. GDPR, CCPA &amp; Security Contact</h2>
       <p>Workspace administrators may request data export or immediate Durable Object state deletion at any time via <a href="/support">ClearCast Support</a> or directly by emailing <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>

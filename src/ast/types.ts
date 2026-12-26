@@ -39,9 +39,72 @@ export interface MondayChildRow {
 export interface MondayBoardItem {
   id: string;
   name: string;
+  group?: string;
   values: MondayRowValues;
   subitems?: MondayChildRow[];
   connectedItems?: MondayChildRow[];
+}
+
+export type IdentityProvenance =
+  | "native_monday_ids"
+  | "user_matching_key"
+  | "synthetic";
+
+export interface IntakeWarning {
+  severity: "warning" | "error";
+  code:
+    | "NON_NUMERIC_PLACEHOLDER"
+    | "CURRENCY_SYMBOL_INFERRED"
+    | "STATUS_CASE_DRIFT"
+    | "TIMELINE_SPLIT"
+    | "AMBIGUOUS_DATE"
+    | "DUPLICATE_ITEM_NAME"
+    | "INCOMPLETE_PAGINATION"
+    | "MULTI_BOARD_TRUNCATED"
+    | "UNSUPPORTED_NESTING"
+    | "MIRROR_DISPLAY_ONLY"
+    | "UNRESOLVED_ROW"
+    | "DATE_CLAMPED";
+  rowRef?: string;
+  columnTitle?: string;
+  message: string;
+}
+
+export interface IntakeReconciliation {
+  sourceFormat: "xlsx" | "csv" | "json";
+  filename: string;
+  sourceRows: number;
+  importedParents: number;
+  importedSubitems: number;
+  importedConnected: number;
+  structuralRowsSkipped: number;
+  unresolvedRows: number;
+  groupsDetected: string[];
+  identityProvenance: IdentityProvenance;
+  complete: boolean;
+  warnings: IntakeWarning[];
+}
+
+export interface EvaluationCoverage {
+  mode: "sample" | "full";
+  totalItems: number;
+  itemsEvaluated: number;
+  itemsSkipped: number;
+  complete: boolean;
+  revision: number;
+}
+
+export interface ChildRollupTrace {
+  source: RowSource;
+  childId: string;
+  childName: string;
+  targetColumnId: string;
+  rawValue: MondayScalar;
+  numericValue: number | null;
+  currency: string;
+  exchangeRate: number;
+  convertedValue: number;
+  matched: boolean;
 }
 
 export type RowSource = "subitems" | "connected_items";
@@ -243,8 +306,10 @@ export interface ColumnMutationResult {
 export interface ItemEvaluationResult {
   itemId: string;
   itemName: string;
+  group?: string;
   mutations: ColumnMutationResult[];
   warnings: string[];
+  childTraces?: ChildRollupTrace[];
   mondayColumnValuesPayload: MondayColumnValuesMap;
   executionTimeMs: number;
 }

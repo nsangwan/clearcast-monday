@@ -1,3 +1,4 @@
+import { routeAgentRequest } from "agents";
 import { readBoundedBody } from "./body";
 import { verifyRecipeAst } from "./compiler/verifier";
 import { captureRun, priceFeedback } from "./evals";
@@ -9,9 +10,32 @@ import type {
   MondayRowValues
 } from "./ast/types";
 import {
+  CastAdvisorAgent,
+  INTERNAL_BOARD_ID_HEADER,
+  INTERNAL_BOARD_KEY_HEADER
+} from "./agent/cast-advisor-agent";
+import {
+  constantTimeEqual,
+  deriveAdvisorInstanceName,
+  extractSandboxSession,
+  mintAdvisorToken,
+  resolveWorkspaceIdentity
+} from "./auth/workspace-identity";
+import {
   DEFAULT_SANDBOX_BOARD_ID,
   DEFAULT_SANDBOX_SCHEMA
 } from "./data/sandbox-board";
+import { buildComputedImportCsv } from "./export/csv-import";
+import { buildRuleSpecJson } from "./export/rule-spec";
+import { buildSignoffReportHtml, SIGNOFF_REPORT_CSP } from "./export/signoff-report";
+import { buildXlsxAuditWorkbook } from "./export/xlsx-audit";
+import {
+  INTAKE_LIMITS,
+  IntakeLimitError,
+  parseMondayCsvBoard,
+  parseMondayJsonBoard,
+  parseMondayXlsxBoard
+} from "./intake/board-parser";
 import { FormulaBoardDO } from "./runtime/formula-board-do";
 import { verifyMondayWebhookAuth } from "./runtime/monday-auth";
 import { VERIFIED_RECIPE_TEMPLATES } from "./templates/recipes";
@@ -48,19 +72,35 @@ import { OPS_APP, emitOps, sanitizeOpsMessage, trackCheckout } from "./opsTeleme
 import { monthlyTokens, receiptTier } from "./receipt";
 import { handlePolar, PolarBilling } from "./polar";
 
-export { FormulaBoardDO, PolarBilling };
+export { CastAdvisorAgent, FormulaBoardDO, PolarBilling };
 
-function htmlResponse(html: string, allowMondayIframe: boolean = false): Response {
+function resolveWsConnectOrigin(requestUrl?: string): string {
+  const prodWs = "wss://clearcast.pistacks.com wss://clearcast.preps.in";
+  if (!requestUrl) return prodWs;
+  try {
+    const u = new URL(requestUrl);
+    if (["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) {
+      const proto = u.protocol === "https:" ? "wss:" : "ws:";
+      return `${prodWs} ${proto}//${u.host}`;
+    }
+    return prodWs;
+  } catch {
+    return prodWs;
+  }
+}
+
+function htmlResponse(html: string, allowMondayIframe: boolean = false, requestUrl?: string): Response {
   const frameAncestors = allowMondayIframe
     ? "frame-ancestors 'self' https://*.monday.com https://monday.com;"
     : "frame-ancestors 'self';";
+  const wsOrigins = resolveWsConnectOrigin(requestUrl);
   return new Response(html, {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
-      "Content-Security-Policy": `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://ops.pistacks.com; img-src 'self' data:; connect-src 'self' https://api.monday.com https://ops.pistacks.com; ${frameAncestors}`
+      "Content-Security-Policy": `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://ops.pistacks.com; img-src 'self' data:; connect-src 'self' https://api.monday.com https://ops.pistacks.com ${wsOrigins}; ${frameAncestors}`
     }
   });
 }
@@ -126,7 +166,7 @@ async function boardAccess(request: Request, env: Env, id: string) {
 }
 
 function sandboxSession(request: Request) {
-  return /(?:^|;\s*)__Host-cc-demo=([a-f0-9-]{36})(?:;|$)/.exec(request.headers.get("Cookie") ?? "")?.[1];
+  return extractSandboxSession(request);
 }
 
 function unauthorizedBoard() {
@@ -139,6 +179,64 @@ const router = {
     const { pathname } = url;
 
     try {
+      // Static client island assets (/assets/*)
+      if ((request.method === "GET" || request.method === "HEAD") && pathname.startsWith("/assets/")) {
+        const assetsBinding = Reflect.get(env, "ASSETS") as Fetcher | undefined;
+        if (assetsBinding && typeof assetsBinding.fetch === "function") {
+          const assetRes = await assetsBinding.fetch(request);
+          if (assetRes.status !== 404) {
+            return assetRes;
+          }
+        }
+        return new Response("Not Found", { status: 404 });
+      }
+
+      // Authenticated, namespace-isolated Cloudflare Agent route: /agents/cast-advisor/:instance/*
+      if (pathname.startsWith("/agents/")) {
+        const agentMatch = /^\/agents\/([^/]+)\/([^/]+)(?:\/.*)?$/.exec(pathname);
+        if (!agentMatch || agentMatch[1] !== "cast-advisor") {
+          return jsonResponse({ error: "Agent route not found." }, 404);
+        }
+        const requestedInstance = decodeURIComponent(agentMatch[2]!);
+        const boardId = sanitizeBoardId(url.searchParams.get("boardId"));
+        const identity = await resolveWorkspaceIdentity(request, env, boardId, {
+          allowAdvisorToken: true
+        });
+        if (!identity || !identity.advisorInstanceName) {
+          return jsonResponse({ error: "Authentication required for Formula Advisor." }, 401);
+        }
+        if (!constantTimeEqual(requestedInstance, identity.advisorInstanceName)) {
+          return jsonResponse({ error: "Advisor instance does not match active board session." }, 403);
+        }
+
+        const advisorTier = request.headers.has("Authorization")
+          ? await receiptTier(request, env)
+          : "free";
+        const advisorTokenLimit = monthlyTokens[advisorTier ?? "free"];
+
+        // Strip untrusted internal headers & credential-bearing ?token= before forwarding
+        const cleanHeaders = new Headers(request.headers);
+        cleanHeaders.delete(INTERNAL_BOARD_KEY_HEADER);
+        cleanHeaders.delete(INTERNAL_BOARD_ID_HEADER);
+        cleanHeaders.delete("X-ClearCast-Internal-Token-Limit");
+        cleanHeaders.set(INTERNAL_BOARD_KEY_HEADER, identity.boardStorageKey);
+        cleanHeaders.set(INTERNAL_BOARD_ID_HEADER, identity.boardId);
+        cleanHeaders.set("X-ClearCast-Internal-Token-Limit", String(advisorTokenLimit));
+
+        const cleanUrl = new URL(request.url);
+        cleanUrl.searchParams.delete("token");
+        const forwardedReq = new Request(cleanUrl.toString(), {
+          method: request.method,
+          headers: cleanHeaders,
+          body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body
+        });
+        // Restricted routing env: ONLY CAST_ADVISOR is reachable via /agents/*
+        const agentRes = await routeAgentRequest(forwardedReq, {
+          CAST_ADVISOR: env.CAST_ADVISOR
+        });
+        return agentRes ?? jsonResponse({ error: "Advisor route not found." }, 404);
+      }
+
       if (pathname === "/favicon.ico" && request.method === "GET") {
         return new Response(null, { status: 204 });
       }
@@ -172,18 +270,32 @@ const router = {
       if (request.method === "GET" && (pathname === "/" || pathname === "/board-view")) {
         const boardId = sanitizeBoardId(url.searchParams.get("boardId"));
         const embedded = pathname === "/board-view";
-        const session = sandboxSession(request);
-        const schema = session
-          ? (await env.FORMULA_BOARD_DO.getByName(`demo:${session}:${boardId}`).getBoardSnapshot(boardId)).schema
-          : { ...DEFAULT_SANDBOX_SCHEMA, boardId };
-        const response = htmlResponse(renderStudioPage({
-          local: ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname),
-          mode: embedded ? "board_view" : "landing", boardId, schema,
-          ...(!embedded ? { checkoutConfig: resolveCheckoutConfig(env) } : {})
-        }), embedded);
+        const existingSession = sandboxSession(request);
+        const activeSession = existingSession ?? crypto.randomUUID();
+        const snapshot = existingSession
+          ? await env.FORMULA_BOARD_DO.getByName(`demo:${existingSession}:${boardId}`).getBoardSnapshot(boardId)
+          : null;
+        const schema = snapshot ? snapshot.schema : { ...DEFAULT_SANDBOX_SCHEMA, boardId };
+        const advisorInstanceName = await deriveAdvisorInstanceName("demo_session", boardId, activeSession);
+        const response = htmlResponse(
+          renderStudioPage({
+            local: ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname),
+            mode: embedded ? "board_view" : "landing",
+            boardId,
+            schema,
+            advisorInstanceName,
+            ...(!embedded ? { checkoutConfig: resolveCheckoutConfig(env) } : {})
+          }),
+          embedded,
+          request.url
+        );
         response.headers.set("Cache-Control", "private, no-store");
-        if (!session) response.headers.set("Set-Cookie",
-          `__Host-cc-demo=${crypto.randomUUID()}; Path=/; Secure; HttpOnly; SameSite=None; Partitioned`);
+        if (!existingSession) {
+          response.headers.set(
+            "Set-Cookie",
+            `__Host-cc-demo=${activeSession}; Path=/; Secure; HttpOnly; SameSite=None; Partitioned`
+          );
+        }
         return response;
       }
 
@@ -319,6 +431,247 @@ const router = {
         if (!stub) return unauthorizedBoard();
         const snapshot = await stub.getBoardSnapshot(boardId, tokenLimit);
         return jsonResponse({ ...snapshot, tier });
+      }
+
+      // Delete / Reset Imported Board Data: DELETE /api/v1/boards/:boardId
+      if (request.method === "DELETE" && boardMatch) {
+        const boardId = sanitizeBoardId(boardMatch[1]);
+        const identity = await resolveWorkspaceIdentity(request, env, boardId);
+        if (!identity || !identity.canMutate) return unauthorizedBoard();
+        const stub = env.FORMULA_BOARD_DO.getByName(identity.boardStorageKey);
+        await stub.deleteBoardData(boardId);
+        return jsonResponse({ ok: true, boardId });
+      }
+
+      // Advisor WS Token / Instance Info: POST /api/v1/boards/:boardId/advisor-token
+      const advisorTokenMatch = /^\/api\/v1\/boards\/([a-zA-Z0-9_-]+)\/advisor-token$/.exec(pathname);
+      if (request.method === "POST" && advisorTokenMatch) {
+        const boardId = sanitizeBoardId(advisorTokenMatch[1]);
+        const identity = await resolveWorkspaceIdentity(request, env, boardId);
+        if (!identity || !identity.advisorInstanceName || !identity.canMutate) {
+          return unauthorizedBoard();
+        }
+        const token =
+          identity.mode === "verified_jwt"
+            ? await mintAdvisorToken(env, boardId, 900, identity.grantExp)
+            : null;
+        return jsonResponse({
+          ok: true,
+          boardId,
+          advisorInstanceName: identity.advisorInstanceName,
+          ...(token ? { token } : {})
+        });
+      }
+
+      // Import Messy monday.com Board (.xlsx / .csv / .json): POST /api/v1/boards/:boardId/import
+      const importMatch = /^\/api\/v1\/boards\/([a-zA-Z0-9_-]+)\/import$/.exec(pathname);
+      if (request.method === "POST" && importMatch) {
+        const boardId = sanitizeBoardId(importMatch[1]);
+        const identity = await resolveWorkspaceIdentity(request, env, boardId);
+        if (!identity || !identity.canMutate) return unauthorizedBoard();
+        const stub = env.FORMULA_BOARD_DO.getByName(identity.boardStorageKey);
+
+        try {
+          const contentType = request.headers.get("content-type") ?? "";
+          let filename = "board.csv";
+          let bytes: Uint8Array | null = null;
+          let text: string | null = null;
+
+          if (contentType.includes("multipart/form-data")) {
+            const fd = await request.formData();
+            const file = fd.get("file");
+            if (!file || typeof file === "string") {
+              return jsonResponse({ error: "Attach a .xlsx, .csv, or .json monday.com export in the 'file' field." }, 400);
+            }
+            filename = file.name || "board-export";
+            const buf = await file.arrayBuffer();
+            if (buf.byteLength > INTAKE_LIMITS.maxCompressedBytes) {
+              return jsonResponse({ error: "Uploaded file exceeds 2 MB limit." }, 413);
+            }
+            bytes = new Uint8Array(buf);
+          } else {
+            const raw = await readBoundedBody(request, 3 * 1024 * 1024);
+            if (raw === null) return jsonResponse({ error: "Upload exceeds size limit." }, 413);
+            const body = JSON.parse(raw) as {
+              filename?: string;
+              contentBase64?: string;
+              contentText?: string;
+            };
+            filename = (body.filename || "board.csv").trim();
+            if (typeof body.contentBase64 === "string") {
+              const binStr = atob(body.contentBase64);
+              bytes = new Uint8Array(binStr.length);
+              for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+            } else if (typeof body.contentText === "string") {
+              text = body.contentText;
+            } else {
+              return jsonResponse({ error: "Provide file upload or contentBase64/contentText." }, 400);
+            }
+          }
+
+          const lowerName = filename.toLowerCase();
+          const isZipMagic =
+            bytes !== null && bytes.byteLength >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+          let parsed;
+          if (lowerName.endsWith(".xlsx") || isZipMagic) {
+            if (!bytes) {
+              return jsonResponse({ error: "Binary .xlsx content required." }, 400);
+            }
+            parsed = parseMondayXlsxBoard(bytes, filename, boardId);
+          } else if (lowerName.endsWith(".json")) {
+            const jsonText = text ?? new TextDecoder("utf-8").decode(bytes!);
+            parsed = parseMondayJsonBoard(jsonText, filename, boardId);
+          } else {
+            const csvText = text ?? new TextDecoder("utf-8").decode(bytes!);
+            parsed = parseMondayCsvBoard(csvText, filename, boardId);
+          }
+
+          const imported = await stub.importParsedBoard(boardId, parsed, tokenLimit);
+          emitOps(ctx, request, {
+            app: OPS_APP,
+            kind: "funnel",
+            stage: "real_run",
+            route: pathname,
+            context: `own_data:${parsed.reconciliation.sourceFormat}`
+          });
+          return jsonResponse({
+            ok: true,
+            boardId,
+            revision: imported.revision,
+            identityProvenance: imported.identityProvenance,
+            schema: imported.schema,
+            reconciliation: imported.reconciliation,
+            driftAlertsTriggered: imported.driftAlertsTriggered,
+            sampleRows: parsed.items.slice(0, 10)
+          });
+        } catch (err) {
+          if (err instanceof IntakeLimitError) {
+            const status = err.code.includes("TOO_LARGE") ? 413 : 400;
+            return jsonResponse({ ok: false, code: err.code, error: err.message }, status);
+          }
+          return jsonResponse(
+            { ok: false, error: err instanceof Error ? err.message : "Could not parse uploaded board." },
+            400
+          );
+        }
+      }
+
+      // Authoritative CAS Apply Proposal: POST /api/v1/boards/:boardId/apply-proposal
+      const applyProposalMatch = /^\/api\/v1\/boards\/([a-zA-Z0-9_-]+)\/apply-proposal$/.exec(pathname);
+      if (request.method === "POST" && applyProposalMatch) {
+        const boardId = sanitizeBoardId(applyProposalMatch[1]);
+        const identity = await resolveWorkspaceIdentity(request, env, boardId);
+        if (!identity || !identity.canMutate) return unauthorizedBoard();
+        const body = await request
+          .json<{ proposalId?: string; expectedRevision?: number; activate?: boolean }>()
+          .catch(() => null);
+        if (!body || typeof body.proposalId !== "string" || typeof body.expectedRevision !== "number") {
+          return jsonResponse({ error: "Provide proposalId (string) and expectedRevision (number)." }, 400);
+        }
+        const stub = env.FORMULA_BOARD_DO.getByName(identity.boardStorageKey);
+        const applied = await stub.applyProposal({
+          boardId,
+          proposalId: body.proposalId,
+          expectedRevision: body.expectedRevision,
+          activate: Boolean(body.activate)
+        });
+        if (!applied.ok) {
+          return jsonResponse(
+            { ok: false, error: applied.error, currentRevision: applied.currentRevision },
+            applied.status
+          );
+        }
+        return jsonResponse({
+          ok: true,
+          idempotent: applied.idempotent,
+          boardId,
+          revision: applied.revision,
+          resultId: applied.resultId,
+          recipe: applied.recipe,
+          dryRun: {
+            boardId: applied.result.boardId,
+            boardName: applied.result.boardName,
+            itemsEvaluated: applied.result.itemsEvaluated,
+            itemsChanged: applied.result.itemsChanged,
+            totalCellMutations: applied.result.totalCellMutations,
+            totalExecutionTimeMs: applied.result.totalExecutionTimeMs,
+            columnsTouched: [],
+            rows: applied.result.rows,
+            edgeCaseWarnings: applied.result.edgeCaseWarnings,
+            coverage: applied.result.coverage
+          },
+          compiledAst: applied.result.ast
+        });
+      }
+
+      // Immutable Verified Result Exports: GET /api/v1/boards/:boardId/results/:resultId/export/:format
+      const exportMatch =
+        /^\/api\/v1\/boards\/([a-zA-Z0-9_-]+)\/results\/([a-zA-Z0-9_-]+)\/export\/(xlsx|csv|json|html)$/.exec(
+          pathname
+        );
+      if (request.method === "GET" && exportMatch) {
+        const boardId = sanitizeBoardId(exportMatch[1]);
+        const resultId = exportMatch[2]!;
+        const format = exportMatch[3] as "xlsx" | "csv" | "json" | "html";
+        const stub = await boardAccess(request, env, boardId);
+        if (!stub) return unauthorizedBoard();
+        const verifiedResult = await stub.getVerifiedResult(boardId, resultId);
+        if (!verifiedResult) {
+          return jsonResponse({ error: "Verified dry-run result not found. Re-run preview to generate exports." }, 404);
+        }
+        const safeSlug = verifiedResult.boardName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 40) || "clearcast-board";
+
+        if (format === "xlsx") {
+          const workbook = buildXlsxAuditWorkbook(verifiedResult);
+          return new Response(workbook, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              "Content-Disposition": `attachment; filename="${safeSlug}-audit-v${verifiedResult.revision}.xlsx"`,
+              "X-Content-Type-Options": "nosniff",
+              "Cache-Control": "no-store"
+            }
+          });
+        }
+        if (format === "csv") {
+          const csv = buildComputedImportCsv(verifiedResult);
+          return new Response(csv, {
+            status: 200,
+            headers: {
+              "Content-Type": "text/csv; charset=utf-8",
+              "Content-Disposition": `attachment; filename="${safeSlug}-computed-v${verifiedResult.revision}.csv"`,
+              "X-Content-Type-Options": "nosniff",
+              "Cache-Control": "no-store"
+            }
+          });
+        }
+        if (format === "json") {
+          const json = buildRuleSpecJson(verifiedResult);
+          return new Response(json, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Content-Disposition": `attachment; filename="${safeSlug}-rule-spec-v${verifiedResult.revision}.json"`,
+              "X-Content-Type-Options": "nosniff",
+              "Cache-Control": "no-store"
+            }
+          });
+        }
+        const reportHtml = buildSignoffReportHtml(verifiedResult);
+        return new Response(reportHtml, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Disposition": `attachment; filename="${safeSlug}-signoff-v${verifiedResult.revision}.html"`,
+            "Content-Security-Policy": SIGNOFF_REPORT_CSP,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store"
+          }
+        });
       }
 
       // Custom Board Schema Upsert: POST /api/v1/boards/:boardId/schema
@@ -475,7 +828,7 @@ const router = {
           kind: "funnel",
           stage: telemetry.stage,
           route: pathname,
-          context: telemetry.context,
+          context: compiled.isImported ? `own_data:${telemetry.context}` : telemetry.context,
           isInternal: body.internal === true || request.headers.has("X-PiStack-Internal")
         });
 
@@ -783,14 +1136,22 @@ const router = {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    if (new URL(request.url).pathname === "/api/webhooks/polar") {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/api/webhooks/polar") {
       return handlePolar(request, env);
     }
     const isHead = request.method === "HEAD";
-    const routedRequest = isHead && !new URL(request.url).pathname.startsWith("/checkout/") ? new Request(request, { method: "GET" }) : request;
+    const routedRequest = isHead && !pathname.startsWith("/checkout/") ? new Request(request, { method: "GET" }) : request;
     const response = await router.fetch(routedRequest, env, ctx);
 
-    if (routedRequest.method === "GET" && response.ok && !response.headers.has("Allow")) {
+    if (
+      routedRequest.method === "GET" &&
+      response.ok &&
+      response.status !== 101 &&
+      !pathname.startsWith("/agents/") &&
+      !pathname.startsWith("/assets/") &&
+      !response.headers.has("Allow")
+    ) {
       response.headers.set("Allow", "GET, HEAD");
     }
     return isHead ? new Response(null, response) : response;

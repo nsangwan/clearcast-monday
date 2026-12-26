@@ -784,6 +784,48 @@ tbody th {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.upload-dropzone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  margin-block-end: 1rem;
+  border: 1.5px dashed #818cf8;
+  border-radius: 0.65rem;
+  background: #f5f7ff;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.upload-dropzone.is-dragover {
+  background: #e0e7ff;
+  border-color: var(--accent);
+}
+
+.export-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.8rem 1rem;
+  margin-block: 0.85rem;
+  border: 1px solid #c7d2fe;
+  border-radius: 0.65rem;
+  background: #f8faff;
+}
+
+.export-bar__label {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: var(--text);
+  margin-inline-end: 0.35rem;
+}
+
+.advisor-shell {
+  margin-block-start: 1rem;
+}
+
 .site-footer {
   border-block-start: 1px solid var(--border);
   background: var(--surface);
