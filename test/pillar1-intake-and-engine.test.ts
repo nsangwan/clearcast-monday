@@ -5,6 +5,7 @@ import { evaluateRecipeOnItem } from "../src/ast/evaluator";
 import { normalizeNumericCell, roundHalfAwayFromZero } from "../src/ast/normalize";
 import type { BoardSchema, ClearCastRecipeAst, MondayBoardItem } from "../src/ast/types";
 import { compileAndVerifyRecipe } from "../src/compiler/compiler";
+import { extractCurrencyRatesFromPrompt } from "../src/compiler/pattern-compiler";
 import { runBoardDryRun } from "../src/compiler/dry-run";
 import { verifyRecipeAst } from "../src/compiler/verifier";
 import {
@@ -464,5 +465,34 @@ describe("Pillar 1 — Messy Real-World monday.com Data Intake & Hardened Engine
       )
     ).toBe(true);
     expect(res.dryRun.itemsEvaluated).toBe(0);
+  });
+
+  it("never misparses 'USD, EUR x 1.08, GBP x 1.27' as USD=1.08 and preserves At Risk on imported status columns", async () => {
+    const rates = extractCurrencyRatesFromPrompt(
+      "keep Approved subitem Total Burn USD, EUR x 1.08, GBP x 1.27 and Utilization %"
+    );
+    expect(rates).toEqual({ USD: 1, EUR: 1.08, GBP: 1.27 });
+
+    // Imported board where existing rows only have "On Track" and "Watch" MUST still allow writing "At Risk"
+    const xlsx = buildMinimalXlsx(`
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Budget</t></is></c><c r="C1" t="inlineStr"><is><t>Total Burn</t></is></c><c r="D1" t="inlineStr"><is><t>Budget Health</t></is></c></row>
+      <row r="2"><c r="A2" t="inlineStr"><is><t>Meridian</t></is></c><c r="B2"><v>60000</v></c><c r="C2"><v>15000</v></c><c r="D2" t="inlineStr"><is><t>On Track</t></is></c></row>
+      <row r="3"><c r="A3" t="inlineStr"><is><t>Subitems</t></is></c><c r="B3" t="inlineStr"><is><t>Name</t></is></c><c r="C3" t="inlineStr"><is><t>Cost</t></is></c><c r="D3" t="inlineStr"><is><t>Currency</t></is></c><c r="E3" t="inlineStr"><is><t>Status</t></is></c></row>
+      <row r="4"><c r="B4" t="inlineStr"><is><t>Infra</t></is></c><c r="C4"><v>32000</v></c><c r="D4" t="inlineStr"><is><t>USD</t></is></c><c r="E4" t="inlineStr"><is><t>Approved</t></is></c></row>
+      <row r="5"><c r="B5" t="inlineStr"><is><t>Audit</t></is></c><c r="C5"><v>20000</v></c><c r="D5" t="inlineStr"><is><t>EUR</t></is></c><c r="E5" t="inlineStr"><is><t>Approved</t></is></c></row>
+      <row r="6"><c r="A6" t="inlineStr"><is><t>Sandbox</t></is></c><c r="B6"><v>0</v></c><c r="C6"><v>0</v></c><c r="D6" t="inlineStr"><is><t>Watch</t></is></c></row>
+    `);
+    const parsed = parseMondayXlsxBoard(xlsx, "meridian.xlsx", "b-meridian");
+    const compiled = await compileAndVerifyRecipe({
+      prompt: "Sum Approved subitem Cost (EUR at 1.08, GBP at 1.27) into Total Burn and set Budget Health to At Risk above 85% of Budget",
+      schema: parsed.schema,
+      items: parsed.items,
+      maxDryRunItems: 500,
+      coverageMode: "full"
+    });
+    expect(compiled.verification.valid).toBe(true);
+    const meridian = compiled.dryRun.rows.find((r) => r.itemName === "Meridian")!;
+    expect(meridian.diffs.find((d) => d.columnId === "total_burn")?.after).toBe(53600);
+    expect(meridian.diffs.find((d) => d.columnId === "budget_health")?.after).toBe("At Risk");
   });
 });

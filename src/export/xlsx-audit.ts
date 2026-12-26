@@ -81,7 +81,7 @@ export function buildXlsxAuditWorkbook(result: ImmutableVerifiedResult): Uint8Ar
     ]
   ];
 
-  let totalNumericDelta = 0;
+  const perColumnDelta = new Map<string, number>();
   for (const row of result.rows) {
     for (const diff of row.diffs) {
       const excelRowNum = diffRows.length + 1;
@@ -95,10 +95,11 @@ export function buildXlsxAuditWorkbook(result: ImmutableVerifiedResult): Uint8Ar
         ? { kind: "num", value: diff.after as number }
         : { kind: "str", value: diff.after === null ? "" : String(diff.after) };
 
+      const colLabel = `${diff.columnTitle} (${diff.columnId})`;
       let deltaCell: CellSpec;
       if (beforeIsNum && afterIsNum) {
         const cachedDelta = roundHalfAwayFromZero((diff.after as number) - (diff.before as number), 2);
-        totalNumericDelta += cachedDelta;
+        perColumnDelta.set(colLabel, roundHalfAwayFromZero((perColumnDelta.get(colLabel) ?? 0) + cachedDelta, 2));
         deltaCell = {
           kind: "formula",
           formula: `ROUND(F${excelRowNum}-E${excelRowNum},2)`,
@@ -112,7 +113,7 @@ export function buildXlsxAuditWorkbook(result: ImmutableVerifiedResult): Uint8Ar
         { kind: "str", value: row.itemId },
         { kind: "str", value: row.group },
         { kind: "str", value: row.itemName },
-        { kind: "str", value: `${diff.columnTitle} (${diff.columnId})` },
+        { kind: "str", value: colLabel },
         beforeCell,
         afterCell,
         deltaCell,
@@ -159,7 +160,7 @@ export function buildXlsxAuditWorkbook(result: ImmutableVerifiedResult): Uint8Ar
       { kind: "str", value: t.currency },
       { kind: "num", value: t.exchangeRate },
       convertedCell,
-      { kind: "str", value: t.matched ? "Included" : "Excluded" }
+      { kind: "str", value: t.matched ? (hasNum ? "Included" : "Skipped (Non-Numeric)") : "Excluded" }
     ]);
   }
   const subLastRow = Math.max(2, subRows.length);
@@ -229,14 +230,15 @@ export function buildXlsxAuditWorkbook(result: ImmutableVerifiedResult): Uint8Ar
         cached: result.totalCellMutations
       }
     ],
-    [
-      { kind: "str", value: "Net Numeric Delta (Live Formula)" },
+    // Per-column numeric deltas (never mixes incompatible units like $ and %)
+    ...Array.from(perColumnDelta.entries()).map(([colLabel, cachedSum]): CellSpec[] => [
+      { kind: "str", value: `Net Delta — ${colLabel} (Live Formula)` },
       {
         kind: "formula",
-        formula: `SUM('Before vs After Diff'!G2:G${diffLastRow})`,
-        cached: Math.round((totalNumericDelta + Number.EPSILON) * 100) / 100
+        formula: `SUMIF('Before vs After Diff'!D2:D${diffLastRow},"${colLabel.replace(/"/g, '""')}",'Before vs After Diff'!G2:G${diffLastRow})`,
+        cached: cachedSum
       }
-    ],
+    ]),
     [
       { kind: "str", value: "Converted Child Rollup Total (Live Formula)" },
       {

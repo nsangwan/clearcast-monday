@@ -533,7 +533,10 @@ function inferColumnSchema(
           drifted.add(`"${rawStr}" → "${trimmed}"`);
         }
       }
-      labels = Array.from(canonicalMap.values());
+      // Note: Do NOT close the labels enum on inferred CSV/XLSX status columns,
+      // because imported rows only show currently-used labels (e.g. "On Track", "Watch")
+      // and must allow rules to write new target labels like "At Risk" without remapping.
+      labels = undefined;
       if (drifted.size > 0) {
         warnings.push({
           severity: "warning",

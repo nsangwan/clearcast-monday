@@ -651,6 +651,9 @@ export function renderStudioPage(opts: {
         box.append(flagBtn);
       }
       statusRegion.append(box);
+      if (kind === "danger") {
+        statusRegion.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
     }
 
     const tabs = Array.from(document.querySelectorAll('.tablist [role="tab"]'));

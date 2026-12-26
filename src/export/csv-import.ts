@@ -44,7 +44,8 @@ export function buildComputedImportCsv(result: ImmutableVerifiedResult): string 
     formatCsvCell("Group"),
     ...(result.provenance === "native_monday_ids" ? [formatCsvCell("Item Name")] : []),
     ...colEntries.map(([, title]) => formatCsvCell(title)),
-    formatCsvCell("ClearCast Update Status")
+    formatCsvCell("ClearCast Preview Status"),
+    formatCsvCell("ClearCast Exceptions & Warnings")
   ];
 
   const lines: string[] = [headerCells.join(",")];
@@ -63,7 +64,8 @@ export function buildComputedImportCsv(result: ImmutableVerifiedResult): string 
       const isNum = typeof val === "number" && Number.isFinite(val);
       cells.push(formatCsvCell(val, isNum));
     }
-    cells.push(formatCsvCell(row.changed ? "Updated" : "Unchanged"));
+    cells.push(formatCsvCell(row.changed ? "Preview Updated" : "Unchanged"));
+    cells.push(formatCsvCell(row.warnings.join("; ")));
     lines.push(cells.join(","));
   }
 

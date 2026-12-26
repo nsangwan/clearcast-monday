@@ -47,7 +47,8 @@ export function extractCurrencyRatesFromPrompt(
   };
   let foundAny = Boolean(baseRates);
 
-  const regex = /\b(EUR|GBP|CAD|AUD|JPY|CHF|USD)\b[^0-9]{0,28}(\d+(?:\.\d+)?)/gi;
+  // Tight match: currency code must be followed directly by an optional rate connector (never crossing commas or another currency code!)
+  const regex = /\b(EUR|GBP|CAD|AUD|JPY|CHF|USD)\b(?:\s*(?:rows?\s*)?(?:at|to|x|×|=|:|rate(?:\s+of)?)?\s+)(\d+(?:\.\d+)?)/gi;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(prompt)) !== null) {
     const code = match[1]!.toUpperCase();
@@ -681,18 +682,55 @@ export function compileNaturalLanguagePattern(
     ).repairedAst;
   }
 
-  // Pattern 6: SKU / Project Code / Regex Hygiene
-  if (/\b(sku|code|concat|regex|extract|uppercase|trim)\b/i.test(lower)) {
-    const skuCol = pickCol(schema, ["project_sku", "external_ref"], "text")!;
-    const deptCol = pickCol(schema, ["dept_code"], "text");
-    const quarterCol = pickCol(schema, ["fiscal_quarter"], "text");
-    const extCol = pickCol(schema, ["external_ref"], "text");
+  // Pattern 6: SKU / Project Code / Regex Hygiene (only when a text target column exists)
+  if (/\b(sku|code|concat|regex|extract|uppercase)\b/i.test(lower)) {
+    const skuCol = pickCol(schema, ["project_sku", "external_ref"], "text");
+    if (skuCol) {
+      const deptCol = pickCol(schema, ["dept_code"], "text");
+      const quarterCol = pickCol(schema, ["fiscal_quarter"], "text");
+      const extCol = pickCol(schema, ["external_ref"], "text");
 
-    if (/\binv-/i.test(lower) && extCol) {
+      if (/\binv-/i.test(lower) && extCol) {
+        return attemptDeterministicAstRepair(
+          {
+            version: "1.0",
+            name: "Invoice Reference Extractor",
+            description: trimmed,
+            triggerSources: ["item"],
+            actions: [
+              {
+                kind: "SET_COLUMN",
+                targetColumnId: skuCol.id,
+                expression: {
+                  op: "COALESCE",
+                  args: [
+                    {
+                      op: "REGEX_EXTRACT",
+                      value: { op: "COLUMN_REF", columnId: extCol.id },
+                      pattern: "INV-[0-9]{4}"
+                    },
+                    {
+                      op: "CONCAT",
+                      args: [
+                        { op: "LITERAL", value: "PENDING-" },
+                        deptCol
+                          ? { op: "UPPER", value: { op: "TRIM", value: { op: "COLUMN_REF", columnId: deptCol.id } } }
+                          : { op: "LITERAL", value: "OPS" }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          schema
+        ).repairedAst;
+      }
+
       return attemptDeterministicAstRepair(
         {
           version: "1.0",
-          name: "Invoice Reference Extractor",
+          name: "Auto-SKU & Project Code Generator",
           description: trimmed,
           triggerSources: ["item"],
           actions: [
@@ -700,22 +738,31 @@ export function compileNaturalLanguagePattern(
               kind: "SET_COLUMN",
               targetColumnId: skuCol.id,
               expression: {
-                op: "COALESCE",
+                op: "CONCAT",
                 args: [
+                  deptCol
+                    ? { op: "UPPER", value: { op: "TRIM", value: { op: "COLUMN_REF", columnId: deptCol.id } } }
+                    : { op: "LITERAL", value: "PRJ" },
+                  { op: "LITERAL", value: "-" },
                   {
-                    op: "REGEX_EXTRACT",
-                    value: { op: "COLUMN_REF", columnId: extCol.id },
-                    pattern: "INV-[0-9]{4}"
+                    op: "UPPER",
+                    value: {
+                      op: "REGEX_EXTRACT",
+                      value: { op: "ITEM_NAME" },
+                      pattern: "^[A-Za-z0-9]+",
+                      fallback: "ITEM"
+                    }
                   },
-                  {
-                    op: "CONCAT",
-                    args: [
-                      { op: "LITERAL", value: "PENDING-" },
-                      deptCol
-                        ? { op: "UPPER", value: { op: "TRIM", value: { op: "COLUMN_REF", columnId: deptCol.id } } }
-                        : { op: "LITERAL", value: "OPS" }
-                    ]
-                  }
+                  { op: "LITERAL", value: "-" },
+                  quarterCol
+                    ? {
+                        op: "COALESCE",
+                        args: [
+                          { op: "UPPER", value: { op: "TRIM", value: { op: "COLUMN_REF", columnId: quarterCol.id } } },
+                          { op: "LITERAL", value: "Q4" }
+                        ]
+                      }
+                    : { op: "LITERAL", value: "Q4" }
                 ]
               }
             }
@@ -724,50 +771,6 @@ export function compileNaturalLanguagePattern(
         schema
       ).repairedAst;
     }
-
-    return attemptDeterministicAstRepair(
-      {
-        version: "1.0",
-        name: "Auto-SKU & Project Code Generator",
-        description: trimmed,
-        triggerSources: ["item"],
-        actions: [
-          {
-            kind: "SET_COLUMN",
-            targetColumnId: skuCol.id,
-            expression: {
-              op: "CONCAT",
-              args: [
-                deptCol
-                  ? { op: "UPPER", value: { op: "TRIM", value: { op: "COLUMN_REF", columnId: deptCol.id } } }
-                  : { op: "LITERAL", value: "PRJ" },
-                { op: "LITERAL", value: "-" },
-                {
-                  op: "UPPER",
-                  value: {
-                    op: "REGEX_EXTRACT",
-                    value: { op: "ITEM_NAME" },
-                    pattern: "^[A-Za-z0-9]+",
-                    fallback: "ITEM"
-                  }
-                },
-                { op: "LITERAL", value: "-" },
-                quarterCol
-                  ? {
-                      op: "COALESCE",
-                      args: [
-                        { op: "UPPER", value: { op: "TRIM", value: { op: "COLUMN_REF", columnId: quarterCol.id } } },
-                        { op: "LITERAL", value: "Q4" }
-                      ]
-                    }
-                  : { op: "LITERAL", value: "Q4" }
-              ]
-            }
-          }
-        ]
-      },
-      schema
-    ).repairedAst;
   }
 
   // Pattern 7: Margin / Clamp Percentage
