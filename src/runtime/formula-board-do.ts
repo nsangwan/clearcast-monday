@@ -33,7 +33,7 @@ import type {
   ImmutableVerifiedResult,
   ImmutableVerifiedRow
 } from "../export/types";
-import type { ParsedBoardImport } from "../intake/board-parser";
+import { boardInputProblem, type ParsedBoardImport } from "../intake/board-parser";
 import {
   proposeSelfHealingDriftRemap,
   type ColumnRemapDiffEntry
@@ -1070,7 +1070,7 @@ export class FormulaBoardDO extends DurableObject<Env> {
     maxDryRunItems?: number;
     coverageMode?: "sample" | "full";
   }): Promise<
-    CompileRecipeResponse & {
+    { inputProblem: { rule: string; reason: string } } | CompileRecipeResponse & {
       quota: TokenQuotaSummary;
       revision: number;
       resultId: string | null;
@@ -1082,6 +1082,8 @@ export class FormulaBoardDO extends DurableObject<Env> {
     const seeded = this.ensureBoardSeeded(args.boardId);
     const schema = args.schemaOverride ?? seeded.schema;
     const items = args.itemsOverride ?? seeded.items;
+    const inputProblem = boardInputProblem(schema, items);
+    if (inputProblem) return { inputProblem };
     const activeRecipes = this.listRecipesSync(args.boardId)
       .filter((r) => r.status === "active")
       .map((r) => r.ast);

@@ -222,6 +222,7 @@ describe("FormulaBoardDO SQLite Runtime, Monday Webhooks, Self-Healing Drift & H
       boardId,
       prompt: "Multiply Deal Value by Win Probability into Weighted Forecast"
     });
+    if ("inputProblem" in compiled) throw new Error(compiled.inputProblem.reason);
     expect(compiled.verification.valid).toBe(true);
     expect(compiled.totalTokensUsed).toBe(0);
     expect(compiled.quota.compileCalls).toBe(1);

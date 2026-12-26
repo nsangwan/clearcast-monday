@@ -823,6 +823,9 @@ const router = {
           itemsOverride,
           tokenLimit
         });
+        if ("inputProblem" in compiled) {
+          return invalid(compiled.inputProblem.rule, `${compiled.inputProblem.reason} Correct the board and re-import it.`);
+        }
         emitOps(ctx, request, {
           app: OPS_APP,
           kind: "funnel",

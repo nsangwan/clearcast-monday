@@ -34,6 +34,39 @@ export const INTAKE_LIMITS = {
   maxSerializedBoardBytes: 4 * 1024 * 1024 // 4 MB
 } as const;
 
+// Native JSON imports can exceed the REST preview limits. Check their structure
+// independently, including boards saved before nested entries were validated.
+export function boardInputProblem(schema: BoardSchema, items: MondayBoardItem[]) {
+  for (const key of ["columns", "subitemColumns", "connectedBoardColumns"] as const) {
+    const columns = schema[key];
+    if (!Array.isArray(columns)) return { rule: "INVALID_SCHEMA", reason: `schema.${key} must be an array.` };
+    const index = columns.findIndex(col => typeof col?.id !== "string" || !col.id.trim() ||
+      typeof col.title !== "string" || typeof col.type !== "string");
+    if (index !== -1) return {
+      rule: "INVALID_SCHEMA",
+      reason: `schema.${key}[${index}] must be a column object with a non-empty id, string title and string type.`
+    };
+  }
+
+  const validRow = (row: MondayChildRow) => typeof row?.id === "string" && row.id.trim() &&
+    row.values && typeof row.values === "object" && !Array.isArray(row.values);
+  for (const [i, item] of items.entries()) {
+    if (!validRow(item) || typeof item.name !== "string") {
+      return { rule: "INVALID_ITEMS", reason: `items[${i}] needs a non-empty id, string name and values object.` };
+    }
+    for (const key of ["subitems", "connectedItems"] as const) {
+      const rows = item[key];
+      if (rows === undefined) continue;
+      if (!Array.isArray(rows)) return { rule: "INVALID_ITEMS", reason: `items[${i}].${key} must be an array.` };
+      const index = rows.findIndex(row => !validRow(row));
+      if (index !== -1) return {
+        rule: "INVALID_ITEMS",
+        reason: `items[${i}].${key}[${index}] must be a row object with a non-empty id and values object.`
+      };
+    }
+  }
+}
+
 export interface ParsedBoardImport {
   schema: BoardSchema;
   items: MondayBoardItem[];
@@ -1402,36 +1435,6 @@ export function parseMondayJsonBoard(
         `JSON board contains ${obj.items.length} items, exceeding the ${INTAKE_LIMITS.maxParentItems}-item limit.`
       );
     }
-    const validCols: MondayColumnSchema[] = [];
-    for (const c of schemaRaw.columns) {
-      if (!c || typeof c !== "object") {
-        throw new IntakeLimitError("INVALID_SCHEMA", "Every column in schema.columns must be an object.");
-      }
-      const col = c as Record<string, unknown>;
-      if (typeof col.id !== "string" || !col.id.trim() || typeof col.title !== "string") {
-        throw new IntakeLimitError("INVALID_SCHEMA", "Every column requires string id and title.");
-      }
-      validCols.push(col as unknown as MondayColumnSchema);
-    }
-    const itemsRaw: MondayBoardItem[] = [];
-    for (const rawIt of obj.items) {
-      if (!rawIt || typeof rawIt !== "object") {
-        throw new IntakeLimitError("INVALID_ITEMS", "Every item in items[] must be an object.");
-      }
-      const it = rawIt as Record<string, unknown>;
-      if (typeof it.id !== "string" || typeof it.name !== "string" || !it.values || typeof it.values !== "object" || Array.isArray(it.values)) {
-        throw new IntakeLimitError("INVALID_ITEMS", "Every item requires string id, string name, and a values object.");
-      }
-      itemsRaw.push(it as unknown as MondayBoardItem);
-    }
-    const totalSubs = itemsRaw.reduce((acc, it) => acc + (Array.isArray(it.subitems) ? it.subitems.length : 0), 0);
-    const totalConn = itemsRaw.reduce((acc, it) => acc + (Array.isArray(it.connectedItems) ? it.connectedItems.length : 0), 0);
-    if (totalSubs > INTAKE_LIMITS.maxSubitems) {
-      throw new IntakeLimitError("SUBITEM_LIMIT_EXCEEDED", `Subitems exceed ${INTAKE_LIMITS.maxSubitems} limit.`);
-    }
-    if (totalConn > INTAKE_LIMITS.maxConnectedItems) {
-      throw new IntakeLimitError("CONNECTED_LIMIT_EXCEEDED", `Connected items exceed ${INTAKE_LIMITS.maxConnectedItems} limit.`);
-    }
     const rawSubCols = schemaRaw.subitemColumns;
     if (rawSubCols !== undefined && !Array.isArray(rawSubCols)) {
       throw new IntakeLimitError("INVALID_SCHEMA", "schema.subitemColumns must be an array.");
@@ -1449,11 +1452,22 @@ export function parseMondayJsonBoard(
     const schema: BoardSchema = {
       boardId,
       boardName: typeof schemaRaw.boardName === "string" && schemaRaw.boardName.trim() ? schemaRaw.boardName : filename.replace(/\.json$/i, ""),
-      columns: validCols,
+      columns: schemaRaw.columns as MondayColumnSchema[],
       subitemColumns: Array.isArray(rawSubCols) ? (rawSubCols as MondayColumnSchema[]) : [],
       connectedBoardColumns: Array.isArray(rawConnCols) ? (rawConnCols as MondayColumnSchema[]) : [],
       referenceDate: typeof schemaRaw.referenceDate === "string" ? schemaRaw.referenceDate : formatUtcIsoDate(new Date())
     };
+    const itemsRaw = obj.items as MondayBoardItem[];
+    const problem = boardInputProblem(schema, itemsRaw);
+    if (problem) throw new IntakeLimitError(problem.rule, problem.reason);
+    const totalSubs = itemsRaw.reduce((acc, it) => acc + (Array.isArray(it.subitems) ? it.subitems.length : 0), 0);
+    const totalConn = itemsRaw.reduce((acc, it) => acc + (Array.isArray(it.connectedItems) ? it.connectedItems.length : 0), 0);
+    if (totalSubs > INTAKE_LIMITS.maxSubitems) {
+      throw new IntakeLimitError("SUBITEM_LIMIT_EXCEEDED", `Subitems exceed ${INTAKE_LIMITS.maxSubitems} limit.`);
+    }
+    if (totalConn > INTAKE_LIMITS.maxConnectedItems) {
+      throw new IntakeLimitError("CONNECTED_LIMIT_EXCEEDED", `Connected items exceed ${INTAKE_LIMITS.maxConnectedItems} limit.`);
+    }
     const serializedBytes = new TextEncoder().encode(JSON.stringify({ schema, items: itemsRaw })).byteLength;
     if (serializedBytes > INTAKE_LIMITS.maxSerializedBoardBytes) {
       throw new IntakeLimitError("BOARD_TOO_LARGE", "Normalized board exceeds 4 MB storage budget.");

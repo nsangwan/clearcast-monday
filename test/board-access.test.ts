@@ -65,11 +65,45 @@ describe("Messy compile inputs", () => {
       .actions).toHaveLength(2);
   });
   const prompt = "Sum subitem costs into Total Burn";
+  const row = { id: "1", name: "Row", values: { cost: null } };
+  it.each([
+    [{ schema: { ...DEFAULT_SANDBOX_SCHEMA, subitemColumns: [null] } }, "schema.subitemColumns[0]", "INVALID_SCHEMA"],
+    [{ schema: { ...DEFAULT_SANDBOX_SCHEMA, connectedBoardColumns: [null] } }, "schema.connectedBoardColumns[0]", "INVALID_SCHEMA"],
+    [{ items: [{ ...row, subitems: [null] }] }, "items[0].subitems[0]", "INVALID_ITEMS"],
+    [{ items: [{ ...row, connectedItems: [null] }] }, "items[0].connectedItems[0]", "INVALID_ITEMS"]
+  ] as const)("rejects malformed nested entries on import and compile #%#", async (fields, field, rule) => {
+    const cookie = `__Host-cc-demo=${crypto.randomUUID()}`;
+    const board = { schema: DEFAULT_SANDBOX_SCHEMA, items: [row], ...fields };
+    const imported = await call(path + "/import", { cookie }, JSON.stringify({
+      filename: "board.json", contentText: JSON.stringify(board)
+    }));
+    expect(imported.status).toBe(400);
+    expect(await imported.json()).toMatchObject({ code: rule, error: expect.stringContaining(field) });
+    const compiled = await call("/api/v1/compile", { cookie }, JSON.stringify({ prompt, ...board }));
+    expect(compiled.status).toBe(400);
+    expect(await compiled.json()).toMatchObject({ repairHint: { rule }, error: expect.stringContaining(field) });
+  });
+
+  it("rejects invalid columns saved before import validation", async () => {
+    const session = crypto.randomUUID();
+    const stub = env.FORMULA_BOARD_DO.getByName(`demo:${session}:123`);
+    await stub.upsertBoardSchemaAndItems("123", {
+      ...DEFAULT_SANDBOX_SCHEMA, subitemColumns: [null!]
+    });
+    const response = await call("/api/v1/compile", { cookie: `__Host-cc-demo=${session}` },
+      JSON.stringify({ boardId: "123", prompt }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringContaining("schema.subitemColumns[0]"), repairHint: { rule: "INVALID_SCHEMA" }
+    });
+  });
+
   it.each([
     ["{bad", "INVALID_BODY"],
     ["null", "INVALID_BODY"],
     ["[]", "INVALID_BODY"],
     ["{}", "PROMPT_TOO_SHORT"],
+    [JSON.stringify({ prompt, schema: { columns: [null] } }), "INVALID_SCHEMA"],
     [JSON.stringify({ prompt, schema: {} }), "INVALID_SCHEMA"],
     [JSON.stringify({ prompt, items: [null] }), "INVALID_ITEMS"],
     [JSON.stringify({ prompt, items: [{ id: "1", name: "Row", values: null }] }), "INVALID_ITEMS"],
