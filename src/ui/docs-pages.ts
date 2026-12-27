@@ -71,7 +71,7 @@ export function renderHowToUsePage(local = false): string {
       </ul>
 
       <h2>4. Zero-Token &lt;5ms Webhook Runtime &amp; Self-Healing Schema Drift</h2>
-      <p>Once activated, your compiled JSON AST lives in an isolated per-board SQLite Durable Object (<code>FormulaBoardDO</code>). Incoming webhooks execute pure TypeScript in under 5 milliseconds with <strong>zero LLM tokens burned</strong>. If a board admin later renames or replaces a referenced column, ClearCast immediately pauses writes to protect your data, proposes a verified 1-click AST column remap, and alerts the board owner.</p>
+      <p>Once activated, your compiled JSON AST lives in isolated per-board workspace storage. Incoming webhooks execute pure TypeScript in under 5 milliseconds with <strong>zero LLM tokens burned</strong>. If a board admin later renames or replaces a referenced column, ClearCast immediately pauses writes to protect your data, proposes a verified 1-click AST column remap, and alerts the board owner.</p>
 
       <h2>5. Reviewer Verification Checklist &amp; Support Contact</h2>
       <ul>
@@ -133,12 +133,12 @@ export function renderTermsPage(local = false): string {
       <h2>2. Execution Safety, Loop Prevention &amp; Rate Quotas</h2>
       <ul>
         <li>ClearCast executes only typed JSON AST nodes (no arbitrary JavaScript, <code>eval()</code>, or shell code).</li>
-        <li>Monthly AI compilation quotas apply solely to natural-language compilation and schema-drift remapping; webhook executions consume zero AI tokens and remain active regardless of AI compile quota usage.</li>
+        <li>Monthly AI compilation quotas apply solely to natural-language compilation and schema-drift remapping; live item updates consume zero AI credits and remain active regardless of AI compile quota usage.</li>
         <li>If a board schema change invalidates a column ID referenced by an active recipe, ClearCast automatically transitions that recipe to <code>drift_paused</code> until an authorized user approves the verified remap.</li>
       </ul>
 
       <h2>3. Availability, Liability, Native Billing &amp; Termination</h2>
-      <p>ClearCast is billed natively through monday.com Marketplace monetization (Free $0/mo &le;3 users, Team $19/mo &le;15 users, Pro $39/mo &le;50 users, Enterprise $79/mo unlimited users) and runs globally on Cloudflare Workers and SQLite Durable Objects targeting 99.95% webhook availability. Either party may terminate service at any time by uninstalling the app from the monday.com workspace. Contact: <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
+      <p>ClearCast is billed natively through monday.com Marketplace monetization (Free $0/mo &le;3 users, Team $19/mo &le;15 users, Pro $39/mo &le;50 users, Enterprise $79/mo unlimited users) and runs globally on Cloudflare Workers with isolated per-board storage targeting 99.95% webhook availability. Either party may terminate service at any time by uninstalling the app from the monday.com workspace. Contact: <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
     `
   });
 }

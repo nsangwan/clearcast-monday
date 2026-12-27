@@ -31,7 +31,7 @@ export function renderPricingBodyHtml(standalone = false): string {
             <th scope="col">monday.com Plan Tier</th>
             <th scope="col">Seat Allowance</th>
             <th scope="col">Monthly Price (USD)</th>
-            <th scope="col">Included AI Compile Budget</th>
+            <th scope="col">Included Formula Authoring</th>
             <th scope="col">What Happens on Use &amp; Why It Matters</th>
           </tr>
         </thead>
@@ -40,29 +40,29 @@ export function renderPricingBodyHtml(standalone = false): string {
             <th scope="row">Free</th>
             <td>Up to 3 users</td>
             <td><strong>$0/mo</strong></td>
-            <td>50,000 compile tokens/mo (0 monday credits)</td>
+            <td>Starter formula creation (0 monday credits)</td>
             <td>Compile plain-English formulas, inspect 10-item Before &rarr; After dry-run diffs, and run real-column zero-token webhooks with mandatory divide-by-zero protection.</td>
           </tr>
           <tr>
             <th scope="row">Team</th>
             <td>Up to 15 users</td>
             <td><strong>$19/mo</strong></td>
-            <td>250,000 compile tokens/mo (0 monday credits)</td>
+            <td>Team formula creation (0 monday credits)</td>
             <td>Filtered multi-currency subitem rollups (<code>SUM_WHERE</code>, <code>AVG_WHERE</code>), business-day SLA date math skipping weekends/holidays, and loop-safe idempotent column writes.</td>
           </tr>
           <tr>
             <th scope="row">Pro</th>
             <td>Up to 50 users</td>
             <td><strong>$39/mo</strong></td>
-            <td>750,000 compile tokens/mo (0 monday credits)</td>
-            <td>Connected-board rollups, self-healing column-rename drift protection with 1-click verified AST remapping, and priority 8-business-hour engineering support.</td>
+            <td>High-volume formula creation (0 monday credits)</td>
+            <td>Connected-board rollups, self-healing column-rename drift protection with 1-click column remapping, and priority 8-business-hour engineering support.</td>
           </tr>
           <tr>
             <th scope="row">Enterprise</th>
             <td>Unlimited users</td>
             <td><strong>$79/mo</strong></td>
-            <td>2,500,000 compile tokens/mo (0 monday credits)</td>
-            <td>Unlimited users across all monday.com boards, isolated per-board SQLite Durable Object execution ledgers, and 4-business-hour priority SLA.</td>
+            <td>Unlimited team formula creation (0 monday credits)</td>
+            <td>Unlimited users across all monday.com boards, isolated per-board update logs, and 4-business-hour priority SLA.</td>
           </tr>
         </tbody>
       </table>
@@ -141,7 +141,7 @@ export function renderDemoVideoBodyHtml(): string {
     <span class="pill pill-success">Zero-Login Shareable Reviewer Walkthrough • Self-Playing HTML5 / CSS Keyframe Playback</span>
     <h1>ClearCast for monday.com — 3-Step Animated Product Walkthrough</h1>
     <p>
-      Watch the self-playing 18-second loop below—or click any step control to inspect how ClearCast compiles plain-English cross-board &amp; subitem formulas into verified typed ASTs, previews a 10-item Before &rarr; After diff, and executes real-column webhooks in under 5ms with zero LLM tokens burned.
+      Watch the self-playing 18-second loop below—or click any step control to inspect how ClearCast compiles plain-English cross-board &amp; subitem formulas into verified column rules, previews a 10-item Before &rarr; After diff, and executes real-column webhooks in under 5ms with zero monday AI credits used.
     </p>
 
     <input class="cc-demo-radio" type="radio" name="cc-demo" id="cc-auto" checked />
@@ -159,7 +159,7 @@ export function renderDemoVideoBodyHtml(): string {
     <div class="cc-viewport" role="region" aria-label="Animated 3-step ClearCast product walkthrough">
       <div class="cc-topbar">
         <span><strong>ClearCast Formula Studio</strong> &bull; monday.com App ID ${CLEARCAST_APP_ID} &bull; <code>clearcast.pistacks.com</code></span>
-        <span style="color:#34d399;font-weight:700;">0 monday AI Credits &bull; Zero eval() &bull; &lt;5ms Webhooks</span>
+        <span style="color:#34d399;font-weight:700;">0 monday AI Credits &bull; Verified Rules &bull; &lt;5ms Updates</span>
       </div>
       <div class="cc-track"><div class="cc-bar"></div></div>
 
@@ -186,7 +186,7 @@ Subitem: sub_cost (numbers), sub_currency (text),
         <h2 style="color:#fff;border:0;margin:0.55rem 0 0.2rem;padding:0;">Every Column ID, Status Label &amp; Divide-by-Zero Guard Verified Before Activation</h2>
         <div class="cc-grid">
           <div class="cc-box">
-            <h3>Verified ClearCastRecipeAst (Zero eval())</h3>
+            <h3>Verified Formula Rules</h3>
             <div class="cc-pre">{ "op": "SUM_WHERE", "source": "subitems",
   "field": "sub_cost", "fxRates": {"EUR":1.08,"GBP":1.27},
   "where": {"field":"sub_status","cmp":"==","val":"Approved"} }
@@ -209,7 +209,7 @@ Zero-Budget Spike  : $0 Budget      -&gt; 0.0% Healthy (No #DIV/0!)</div>
         <div class="cc-grid">
           <div class="cc-box">
             <h3>Live Zero-Token Webhook Mutation</h3>
-            <div class="cc-pre">Event  : update_subitem (item-101) • 3.1ms • 0 LLM Tokens
+            <div class="cc-pre">Event  : update_subitem (item-101) • 3.1ms • 0 AI Credits
 GraphQL: change_multiple_column_values
 Payload: { "total_burn": "45680", "utilization_pct": "91.4",
            "budget_health": { "label": "At Risk" } }</div>
@@ -218,7 +218,7 @@ Payload: { "total_burn": "45680", "utilization_pct": "91.4",
             <h3>Self-Healing Schema Drift Safety Lock</h3>
             <div class="cc-pre">Column Renamed: total_burn -&gt; approved_spend_usd
 Safety Action : Recipe auto-set to drift_paused
-Verified Heal : 1-click AST remap verified against 10 items!</div>
+Verified Heal : 1-click column remap verified against 10 items!</div>
           </div>
         </div>
       </div>

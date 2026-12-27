@@ -189,7 +189,7 @@ export function renderStudioPage(opts: {
     : "";
 
   const standaloneUpgradeSectionHtml = isStandalone
-    ? `<section id="standalone-upgrade-card" class="card standalone-upgrade-card" aria-labelledby="standalone-upgrade-heading">
+    ? `<details class="card" style="margin-block-start:1rem;"><summary style="cursor:pointer;font-weight:600;font-size:0.9rem;">Team plans &amp; multi-currency invoicing ($0 Free · $19/mo Pro)</summary><section id="standalone-upgrade-card" class="standalone-upgrade-card" style="margin-block-start:0.85rem;" aria-labelledby="standalone-upgrade-heading">
       <h2 id="standalone-upgrade-heading">Roll Out Verified Column Formulas Across Every Team Board</h2>
       <p class="muted">
         Unlock unlimited active formulas, automatic column-rename protection, and instant live updates (0 monday AI credits consumed). Pay via Polar, request a Wise B2B bank invoice, or subscribe inside monday.com Marketplace.
@@ -221,7 +221,7 @@ export function renderStudioPage(opts: {
           data-intent-tier="pro"
         >View Plans ($0 – $79/mo)</a>
       </div>
-    </section>
+    </section></details>
 
     <dialog id="wise-invoice-dialog" class="wise-dialog" aria-labelledby="wise-dialog-title">
       <div class="wise-dialog-header">
@@ -293,83 +293,87 @@ export function renderStudioPage(opts: {
   <main class="container">
     ${checkoutSuccessBannerHtml}
     <section class="hero" aria-labelledby="hero-heading">
-      <div class="hero-split">
+      <div class="hero-split" style="grid-template-columns:minmax(0,1fr);max-inline-size:880px;">
         <div>
           <div class="badge-row">
-            <span class="pill">${isBoardView ? "Embedded monday.com Board View Context Active" : "Real Column Formulas & Rollups"}</span>
+            <span class="pill">${isBoardView ? "Embedded Board View Active" : "Real Column Formulas & Rollups"}</span>
             <span class="pill pill-success">0 monday AI Credits Consumed</span>
             <span id="monday-sdk-status" class="pill pill-warn">Board ${escapeHtml(opts.boardId)} Ready</span>
           </div>
           <h1 id="hero-heading">${
             isBoardView
               ? "Preview & Activate Real Column Rollups for This Board"
-              : "Turn Plain English into Verified Cross-Board Rollups"
+              : "Turn plain-English rules into real monday.com column rollups"
           }</h1>
-          <p>Preview schema-verified monday.com formulas on 10 sample items. See which values change before you update a board.</p>
-          <div class="btn-row" style="align-items:flex-start">
-            <button type="button" class="btn btn-secondary js-run-preset" id="hero-sample"
-              data-preset-id="${FORMULA_PRESETS[0]!.id}" data-prompt="${escapeHtml(FORMULA_PRESETS[0]!.prompt)}">Compile a sample formula</button>
-            ${polarProUrl ? `<a class="btn btn-primary" href="/checkout/pro" target="_blank" rel="noopener">Get Pro · $19/mo</a>` : ""}
+          <p>Preview schema-verified monday.com formulas on 10 sample items before updating your board — writes real Number, Status, and Date columns that trigger automations.</p>
+          <div class="btn-row" style="align-items:center">
+            <button type="button" class="btn btn-primary js-run-preset" id="hero-sample"
+              data-preset-id="${FORMULA_PRESETS[0]!.id}" data-prompt="${escapeHtml(FORMULA_PRESETS[0]!.prompt)}">Try a sample formula</button>
           </div>
-          <div class="kpi-grid" aria-label="Live board runtime telemetry">
-            <div class="kpi-card">
-              <div class="kpi-label">Board Schema</div>
-              <div class="kpi-value" id="kpi-board-name">${escapeHtml(opts.schema.boardName)}</div>
-              <div class="kpi-sub">${opts.schema.columns.length} parent · ${opts.schema.subitemColumns.length} subitem cols</div>
+          <details style="margin-block-start:0.85rem;">
+            <summary style="cursor:pointer;font-weight:600;font-size:0.86rem;">See example 10-item Before → After preview &amp; live board status</summary>
+            <div style="margin-block-start:0.75rem;display:grid;gap:0.85rem;">
+              <aside class="diff-specimen" aria-label="10-item Before to After column diff specimen">
+                <div class="diff-specimen__hdr">
+                  <span>10-Item Preview · <code>item-101</code> Atlas SSO</span>
+                  <span class="pill pill-success">0 Credits</span>
+                </div>
+                <table class="diff-specimen__table">
+                  <thead>
+                    <tr>
+                      <th>Target Column</th>
+                      <th>Before</th>
+                      <th>After Preview</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>Total Burn</strong> (Approved USD + €×1.08)</td>
+                      <td class="diff-before">— (empty)</td>
+                      <td class="diff-after">$45,680</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Utilization %</strong> ($50k Budget)</td>
+                      <td class="diff-before">0%</td>
+                      <td class="diff-after">91.4%</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Budget Health</strong> (Real Status Col)</td>
+                      <td class="diff-before">On Track</td>
+                      <td class="diff-after">At Risk (&gt;85%)</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="diff-specimen__foot">
+                  Rename Guard: If a column is renamed, ClearCast pauses writes automatically and offers a 1-click remap.
+                </div>
+              </aside>
+              <div class="kpi-grid" aria-label="Live board runtime telemetry">
+                <div class="kpi-card">
+                  <div class="kpi-label">Connected Board</div>
+                  <div class="kpi-value" id="kpi-board-name">${escapeHtml(opts.schema.boardName)}</div>
+                  <div class="kpi-sub">${opts.schema.columns.length} parent · ${opts.schema.subitemColumns.length} subitem cols</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Active Rules</div>
+                  <div class="kpi-value" id="kpi-active-recipes">0 active</div>
+                  <div class="kpi-sub">Column-rename guard ready</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Live Column Writes</div>
+                  <div class="kpi-value" id="kpi-zero-token-runs">0 runs</div>
+                  <div class="kpi-sub">Instant item updates</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">monday AI Credits</div>
+                  <div class="kpi-value" id="kpi-token-quota">0 credits</div>
+                  <div class="kpi-sub">Never used on item updates</div>
+                </div>
+              </div>
+              ${polarProUrl ? `<div><a class="btn btn-secondary" href="/checkout/pro" target="_blank" rel="noopener">Upgrade to ClearCast Pro · $19/mo</a></div>` : ""}
             </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Active Rules</div>
-              <div class="kpi-value" id="kpi-active-recipes">0 active</div>
-              <div class="kpi-sub">Column-rename guard armed</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Live Column Writes</div>
-              <div class="kpi-value" id="kpi-zero-token-runs">0 runs</div>
-              <div class="kpi-sub">&lt;5ms webhook updates</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">monday AI Credits</div>
-              <div class="kpi-value" id="kpi-token-quota">0 credits</div>
-              <div class="kpi-sub">Never consumed on item updates</div>
-            </div>
-          </div>
+          </details>
         </div>
-
-        <aside class="diff-specimen" aria-label="10-item monday.com Before to After column diff specimen">
-          <div class="diff-specimen__hdr">
-            <span>10-Item Dry-Run Preview · <code>item-101</code> Atlas SSO</span>
-            <span class="pill pill-success">0 Credits</span>
-          </div>
-          <table class="diff-specimen__table">
-            <thead>
-              <tr>
-                <th>Target Column</th>
-                <th>Before</th>
-                <th>After Preview</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Total Burn</strong> (Approved USD + €×1.08)</td>
-                <td class="diff-before">— (empty)</td>
-                <td class="diff-after">$45,680</td>
-              </tr>
-              <tr>
-                <td><strong>Utilization %</strong> ($50k Budget)</td>
-                <td class="diff-before">0%</td>
-                <td class="diff-after">91.4%</td>
-              </tr>
-              <tr>
-                <td><strong>Budget Health</strong> (Real Status Col)</td>
-                <td class="diff-before">On Track</td>
-                <td class="diff-after">At Risk (&gt;85%)</td>
-              </tr>
-            </tbody>
-          </table>
-          <div class="diff-specimen__foot">
-            Rename Guard: If an admin renames <code>total_burn</code> → <code>approved_spend_usd</code>, ClearCast pauses writes &amp; offers a 1-click remap.
-          </div>
-        </aside>
       </div>
     </section>
 
@@ -406,6 +410,16 @@ export function renderStudioPage(opts: {
                   <button type="button" id="btn-reset-board" class="btn btn-secondary" hidden>Reset Board</button>
                 </div>
               </div>
+              <details style="margin-block:0.55rem 0.85rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.86rem;">Or paste rows directly from Excel, Google Sheets, or CSV</summary>
+                <div style="margin-block-start:0.55rem;">
+                  <label for="board-paste-input" class="field-hint" style="display:block;margin-block-end:0.35rem;">Paste copied rows (with or without headers):</label>
+                  <textarea id="board-paste-input" rows="3" placeholder="Name, Budget, Total Burn, Budget Health&#10;Atlas Launch, 50000, 44500, On Track"></textarea>
+                  <div class="btn-row" style="margin-block-start:0.45rem;">
+                    <button type="button" id="btn-import-pasted-board" class="btn btn-secondary">Load Pasted Rows</button>
+                  </div>
+                </div>
+              </details>
               <div id="intake-reconciliation-banner" hidden></div>
 
               <div class="preset-launcher" aria-labelledby="preset-launcher-label">
@@ -502,11 +516,16 @@ export function renderStudioPage(opts: {
             <h2 id="dryrun-heading">Step 2: Before → After Column Diff &amp; Audit Exports</h2>
             <div id="dryrun-warnings"></div>
             <div id="export-deliverables-bar" class="export-bar" hidden>
-              <span class="export-bar__label">Download verified deliverables:</span>
-              <a id="export-xlsx-link" class="btn btn-primary" href="#" download>Audit Workbook (.xlsx)</a>
-              <a id="export-csv-link" class="btn btn-secondary" href="#" download>monday Import (.csv)</a>
-              <a id="export-json-link" class="btn btn-secondary" href="#" download>Rule Spec (.json)</a>
-              <a id="export-html-link" class="btn btn-secondary" href="#" download>Sign-Off Report (.html)</a>
+              <span class="export-bar__label">Ready to download:</span>
+              <a id="export-xlsx-link" class="btn btn-primary" href="#" download>Download Excel Audit Workbook</a>
+              <a id="export-csv-link" class="btn btn-secondary" href="#" download>Download monday.com Import CSV</a>
+              <details style="display:inline-block;">
+                <summary style="cursor:pointer;font-size:0.82rem;font-weight:600;">More formats</summary>
+                <span style="display:inline-flex;flex-wrap:wrap;gap:0.45rem;margin-block-start:0.4rem;">
+                  <a id="export-json-link" class="btn btn-secondary" href="#" download>Formula Rule File</a>
+                  <a id="export-html-link" class="btn btn-secondary" href="#" download>Printable Sign-Off Summary</a>
+                </span>
+              </details>
             </div>
             <div id="post-compile-pro-container" hidden>
               ${renderPostCompileProCardHtml(buildPostCompileProCardModel(), isStandalone ? { standalone: true, polarCheckoutUrl: polarProUrl } : undefined)}
@@ -939,6 +958,31 @@ export function renderStudioPage(opts: {
         chooseFileBtn.disabled = false;
         chooseFileBtn.textContent = "Upload Board File";
       }
+    }
+
+    const pasteBoardBtn = document.getElementById("btn-import-pasted-board");
+    const pasteBoardInput = document.getElementById("board-paste-input");
+    if (pasteBoardBtn && pasteBoardInput) {
+      pasteBoardBtn.addEventListener("click", () => {
+        const raw = (pasteBoardInput.value || "").trim();
+        if (!raw) {
+          pasteBoardInput.focus();
+          return;
+        }
+        const lines = raw.split(/\\r?\\n/).filter((l) => l.trim().length > 0);
+        const delim = lines[0].includes("\\t") ? "\\t" : lines[0].includes(";") && !lines[0].includes(",") ? ";" : ",";
+        const cellsList = lines.map((l) => l.split(delim).map((c) => c.trim()));
+        const firstRowHasNumber = cellsList[0].some((c, idx) => idx > 0 && /^[$€£]?-?\\d+(?:[.,]\\d+)?%?$/.test(c));
+        if (firstRowHasNumber) {
+          const defaultCols = ["Name", "Budget", "Total Burn", "Budget Health", "Group"];
+          const hdr = cellsList[0].map((_, i) => defaultCols[i] || ("Column " + (i + 1)));
+          cellsList.unshift(hdr);
+        }
+        const csvOut = cellsList
+          .map((row) => row.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(","))
+          .join("\\n");
+        void uploadBoardFile(new File([csvOut], "pasted-board.csv", { type: "text/csv" }));
+      });
     }
 
     if (chooseFileBtn && fileInput) {
