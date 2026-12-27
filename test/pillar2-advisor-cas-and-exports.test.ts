@@ -1,3 +1,4 @@
+import { bannedPublicCopy } from "./public-copy";
 import { env, exports } from "cloudflare:workers";
 import { unzipSync, strFromU8 } from "fflate";
 import { describe, expect, it } from "vitest";
@@ -226,6 +227,7 @@ describe("Pillar 2 & 3 — Advisor Isolation, Atomic CAS Proposals, and 4 Immuta
     expect(htmlRes.headers.get("Content-Security-Policy")).toBe(SIGNOFF_REPORT_CSP);
     expect(htmlRes.headers.get("Content-Disposition")).toContain("attachment");
     const htmlText = await htmlRes.text();
+    expect(htmlText).not.toMatch(bannedPublicCopy);
     expect(htmlText).toContain(SIGNOFF_REPORT_CSP);
     expect(htmlText).not.toContain("<script");
 

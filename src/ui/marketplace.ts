@@ -20,7 +20,7 @@ export function renderPricingBodyHtml(standalone = false): string {
     <p>For native monday.com Marketplace monetization, manage seat tiers and invoices in <strong>Admin &rarr; Billing &rarr; Apps</strong>.</p>
 
     <div class="banner banner-success">
-      <strong>Zero-Token Live Webhook Guarantee:</strong> Every plan includes Cloudflare Workers AI formula compilation and <code>&lt;5ms</code> live item/subitem webhook executions that burn <strong>0 LLM tokens</strong> at runtime.
+      <strong>Every plan includes formula creation.</strong> Once you activate a formula, it runs on item and subitem updates without using any more of your AI allowance.
     </div>
 
     <div tabindex="0" role="region" aria-labelledby="clearcast-pricing-caption" class="table-wrapper" style="margin-block:1.25rem;--label-2:'Seat Tier';--label-3:'Monthly Price';--label-4:'AI Compile Quota';--label-5:'Included Capabilities';">
@@ -182,7 +182,7 @@ Subitem: sub_cost (numbers), sub_currency (text),
       </div>
 
       <div class="cc-slide cc-slide--2">
-        <span class="pill pill-warn">STEP 2 OF 3 • WORKERS AI COMPILER, STATIC VERIFIER &amp; 10-ITEM DRY-RUN DIFF</span>
+        <span class="pill pill-warn">Step 2 of 3 • Preview changes on up to 10 items</span>
         <h2 style="color:#fff;border:0;margin:0.55rem 0 0.2rem;padding:0;">Every Column ID, Status Label &amp; Divide-by-Zero Guard Verified Before Activation</h2>
         <div class="cc-grid">
           <div class="cc-box">

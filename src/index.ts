@@ -271,6 +271,7 @@ const router = {
       if (lookup) return jsonResponse({ tier, monthlyTokens: tokenLimit });
 
       // Static & Marketplace HTML pages
+      const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
       if (request.method === "GET" && (pathname === "/" || pathname === "/board-view")) {
         const boardId = sanitizeBoardId(url.searchParams.get("boardId"));
         const embedded = pathname === "/board-view";
@@ -283,7 +284,7 @@ const router = {
         const advisorInstanceName = await deriveAdvisorInstanceName("demo_session", boardId, activeSession);
         const response = htmlResponse(
           renderStudioPage({
-            local: ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname),
+            local,
             mode: embedded ? "board_view" : "landing",
             boardId,
             schema,
@@ -304,27 +305,27 @@ const router = {
       }
 
       if (request.method === "GET" && (pathname === "/pricing" || pathname === "/monday-pricing")) {
-        return htmlResponse(renderPricingPage(pathname === "/pricing"), true);
+        return htmlResponse(renderPricingPage(pathname === "/pricing", local), true);
       }
 
       if (request.method === "GET" && pathname === "/demo-video") {
-        return htmlResponse(renderDemoVideoPage(), true);
+        return htmlResponse(renderDemoVideoPage(local), true);
       }
 
       if (request.method === "GET" && pathname === "/how-to-use") {
-        return htmlResponse(renderHowToUsePage(), true);
+        return htmlResponse(renderHowToUsePage(local), true);
       }
 
       if (request.method === "GET" && pathname === "/privacy") {
-        return htmlResponse(renderPrivacyPage(), true);
+        return htmlResponse(renderPrivacyPage(local), true);
       }
 
       if (request.method === "GET" && pathname === "/terms") {
-        return htmlResponse(renderTermsPage(), true);
+        return htmlResponse(renderTermsPage(local), true);
       }
 
       if (request.method === "GET" && pathname === "/support") {
-        return htmlResponse(renderSupportPage(), true);
+        return htmlResponse(renderSupportPage(local), true);
       }
 
       if (request.method === "GET" && env.INDEXNOW_KEY && pathname === `/${env.INDEXNOW_KEY}.txt`) {

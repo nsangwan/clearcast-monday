@@ -1,3 +1,4 @@
+import { bannedPublicCopy } from "./public-copy";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
@@ -15,7 +16,6 @@ function expectUpgrade(value: unknown) {
   for (const term of ["Pro", "$19/mo", proUrl, "Enterprise", "$79/mo", enterpriseUrl, "Wise B2B", WISE_B2B_UPGRADE_URL]) {
     expect(text).toContain(term);
   }
-  expect(text).not.toMatch(/workbench|deterministic|non-summing|Socrata|strictly unbundled|evidence graph|discrepancy sheet|co-pilot/i);
 }
 
 async function dispatch(request: Request, customEnv: Env = env): Promise<Response> {
@@ -857,6 +857,7 @@ describe("MCP conversion", () => {
           name, clientInfo, arguments: name === "compile_monday_formula" ? { prompt: "Sum subitem costs" } : {}
         } : { clientInfo });
         const { result } = await res.json<{ result: { _meta: { upgrade: unknown }; tools?: { description: string }[] } }>();
+        expect(JSON.stringify(result), name).not.toMatch(bannedPublicCopy);
         expectUpgrade(result._meta.upgrade);
         if (name === "resources/list") expect(result).toMatchObject({ resources: [] });
         if (name === "prompts/list") expect(result).toMatchObject({ prompts: [] });
@@ -926,12 +927,14 @@ describe("MCP conversion", () => {
         const res = await rpc("tools/call", { name: "compile_monday_formula", arguments: args });
         const { error } = await res.json<{ error: { data: { repairHint: unknown } } }>();
         expect(error).toMatchObject({ code: -32602, data: { repairHint: { recommendedAction: expect.any(String) } } });
+        expect(JSON.stringify(error)).not.toMatch(bannedPublicCopy);
         expectUpgrade(error.data.repairHint);
       }
       for (const args of [{ category: "bad" }, { includeAst: 1 }, { unexpected: false }]) {
         const res = await rpc("tools/call", { name: "list_formula_templates", arguments: args });
         const { error } = await res.json<{ error: { data: { repairHint: unknown } } }>();
         expect(error).toMatchObject({ code: -32602, data: { repairHint: { recommendedAction: expect.any(String) } } });
+        expect(JSON.stringify(error)).not.toMatch(bannedPublicCopy);
         expectUpgrade(error.data.repairHint);
       }
       expect(events.filter(e => e.stage === "mcp_call")).toMatchObject([

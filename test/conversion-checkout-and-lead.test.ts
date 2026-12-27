@@ -1,3 +1,4 @@
+import { bannedPublicCopy } from "./public-copy";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
@@ -660,8 +661,17 @@ describe("Polar checkout navigation", () => {
   });
 });
 
+it("loads the analytics beacon on published docs only", async () => {
+  for (const host of ["localhost:5102", "clearcast.pistacks.com"]) {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(new Request("http://" + host + "/support"), env, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    expect((await res.text()).includes("https://ops.pistacks.com/beacon.js")).toBe(host === "clearcast.pistacks.com");
+  }
+});
+
 it("keeps public pages and MCP discovery free of banned copy and cold-load conversions", async () => {
-  const banned = /workbench|deterministic|non-summing|Socrata|strictly unbundled|evidence graph|discrepancy sheet|co-pilot/i;
   const { events, spy } = mockOpsFetch();
   try {
     for (const path of ["/", "/board-view", "/pricing", "/monday-pricing", "/how-to-use", "/demo-video",
@@ -675,7 +685,7 @@ it("keeps public pages and MCP discovery free of banned copy and cold-load conve
       expect(res.status).toBe(200);
       if (path.includes("server-card")) expect(res.headers.has("Set-Cookie")).toBe(false);
       const body = await res.text();
-      expect(body.match(banned), path).toBeNull();
+      expect(body.match(bannedPublicCopy), path).toBeNull();
       if (path === "/") {
         expect(body.match(/Need a lower price\?/g)).toHaveLength(1);
         expect(body).toMatch(/id="standalone-polar-cta"[^>]*>[^<]+<\/a>\s*<details class="price-feedback">\s*<summary>Need a lower price\? Tell us what's fair\.<\/summary>/);

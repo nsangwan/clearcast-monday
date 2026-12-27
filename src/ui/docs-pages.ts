@@ -4,6 +4,7 @@ import { CLEARCAST_STYLES, escapeHtml } from "./styles";
 import { renderFooter, renderNavHeader } from "./studio-page";
 
 function wrapProseDocument(args: {
+  local: boolean;
   title: string;
   activePath: string;
   description: string;
@@ -27,13 +28,14 @@ function wrapProseDocument(args: {
     </article>
   </main>
   ${renderFooter()}
-  <script defer src="https://ops.pistacks.com/beacon.js" data-app="clearcast-monday"></script>
+  ${args.local ? "" : '<script defer src="https://ops.pistacks.com/beacon.js" data-app="clearcast-monday"></script>'}
 </body>
 </html>`;
 }
 
-export function renderHowToUsePage(): string {
+export function renderHowToUsePage(local = false): string {
   return wrapProseDocument({
+    local,
     title: "Setup Guide & AST Reference",
     activePath: "/how-to-use",
     description:
@@ -73,7 +75,7 @@ export function renderHowToUsePage(): string {
 
       <h2>5. Reviewer Verification Checklist &amp; Support Contact</h2>
       <ul>
-        <li><strong>What Each Feature Is, What Happens on Use &amp; Why It Matters:</strong> The <em>Plain-English Compiler</em> drafts a zero-<code>eval()</code> typed AST using included Cloudflare Workers AI (0 monday AI credits); the <em>Static Verifier &amp; 10-Item Dry-Run Diff</em> verifies column IDs, status labels, and mandatory <code>onDivideByZero</code> guards across 10 rows so broken formulas can never corrupt live boards; the <em>Zero-Token Webhook Engine</em> writes real monday.com columns in &lt;5ms so downstream native automations fire reliably.</li>
+        <li><strong>Review your formula before activation.</strong> ClearCast turns your instructions into a formula without using monday AI credits. It checks columns, status labels and division by zero, then previews changes on up to 10 items. Once you activate the formula, updates to monday.com columns can trigger your existing automations.</li>
         <li><strong>Zero-Login Animated Walkthrough:</strong> Open <a href="/demo-video"><code>/demo-video</code></a> for an instant self-playing 3-step visual demo.</li>
         <li><strong>Reviewer &amp; Customer Support Email:</strong> <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> (PiStack Engineering).</li>
       </ul>
@@ -81,8 +83,9 @@ export function renderHowToUsePage(): string {
   });
 }
 
-export function renderPrivacyPage(): string {
+export function renderPrivacyPage(local = false): string {
   return wrapProseDocument({
+    local,
     title: "Privacy Policy",
     activePath: "/privacy",
     description:
@@ -112,8 +115,9 @@ export function renderPrivacyPage(): string {
   });
 }
 
-export function renderTermsPage(): string {
+export function renderTermsPage(local = false): string {
   return wrapProseDocument({
+    local,
     title: "Terms of Service",
     activePath: "/terms",
     description:
@@ -139,8 +143,9 @@ export function renderTermsPage(): string {
   });
 }
 
-export function renderSupportPage(): string {
+export function renderSupportPage(local = false): string {
   return wrapProseDocument({
+    local,
     title: "Support, SLA & Webhook Diagnostics",
     activePath: "/support",
     description:
@@ -152,7 +157,7 @@ export function renderSupportPage(): string {
 
       <h2>1. Live Diagnostic &amp; Manifest Endpoints</h2>
       <ul>
-        <li><a href="/api/health"><code>GET /api/health</code> — Check Worker, Workers AI binding, and SQLite Durable Object readiness JSON</a></li>
+        <li><a href="/api/health">Check ClearCast service status and version (JSON)</a></li>
         <li><a href="/api/v1/templates"><code>GET /api/v1/templates</code> — Inspect all 12 verified monday.com AST recipe JSON definitions</a></li>
         <li><a href="/monday-app-manifest.json"><code>GET /monday-app-manifest.json</code> — Download monday.com Marketplace App Manifest</a></li>
       </ul>
@@ -170,8 +175,9 @@ export function renderSupportPage(): string {
   });
 }
 
-export function renderPricingPage(standalone = false): string {
+export function renderPricingPage(standalone = false, local = false): string {
   return wrapProseDocument({
+    local,
     title: "Native monday.com Pricing",
     activePath: "/pricing",
     description:
@@ -180,8 +186,9 @@ export function renderPricingPage(standalone = false): string {
   });
 }
 
-export function renderDemoVideoPage(): string {
+export function renderDemoVideoPage(local = false): string {
   return wrapProseDocument({
+    local,
     title: "3-Step Animated Product Walkthrough",
     activePath: "/demo-video",
     description:
